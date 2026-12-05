@@ -28,7 +28,7 @@ async function firebaseBackend(cfg) {
       const cred = await A.createUserWithEmailAndPassword(auth, email, randomPassword());
       await F.setDoc(userDoc(cred.user.uid), {
         firstName, lastName, email: cred.user.email, createdAt: F.serverTimestamp(),
-        lastLogin: null, loginCount: 0, learned: {}, best: {}
+        lastLogin: null, loginCount: 0, learned: {}, ex: {}
       });
       await A.sendPasswordResetEmail(auth, email);
       await A.signOut(auth);
@@ -39,28 +39,34 @@ async function firebaseBackend(cfg) {
     logout: () => A.signOut(auth),
     async getProfile(uid) { const s = await F.getDoc(userDoc(uid)); return s.exists() ? plain(s.id, s.data()) : null; },
     async createProfile(uid, email, p) {
-      await F.setDoc(userDoc(uid), { ...p, email, createdAt: F.serverTimestamp(), lastLogin: null, loginCount: 0, learned: {}, best: {} });
+      await F.setDoc(userDoc(uid), { ...p, email, createdAt: F.serverTimestamp(), lastLogin: null, loginCount: 0, learned: {}, ex: {} });
     },
     async touchLogin(uid, profile) {
       await F.updateDoc(userDoc(uid), { lastLogin: F.serverTimestamp(), loginCount: F.increment(1) });
       await F.addDoc(F.collection(db, 'logins'), {
         uid, email: profile.email, name: `${profile.firstName} ${profile.lastName}`, at: F.serverTimestamp() });
     },
-    saveProgress: (uid, learned, best) =>
-      F.setDoc(userDoc(uid), { learned, best, updatedAt: F.serverTimestamp() }, { merge: true }),
+    saveProgress: (uid, { learned, ex, g }) =>
+      F.setDoc(userDoc(uid), { learned, ex, ...(g ? { g } : {}), updatedAt: F.serverTimestamp() }, { merge: true }),
+    // weekly ranking: board/{uid} = { name, wk, wxp, xp, st, last } — readable by every signed-in student
+    saveBoard: (uid, row) => F.setDoc(F.doc(db, 'board', uid), row),
+    async listBoard(wk) {
+      const s = await F.getDocs(F.query(F.collection(db, 'board'), F.where('wk', '==', wk), F.limit(300)));
+      return s.docs.map(d => ({ uid: d.id, ...d.data() }));
+    },
     async listUsers() { const s = await F.getDocs(F.collection(db, 'users')); return s.docs.map(d => plain(d.id, d.data())); },
     async listLogins(n = 300) {
       const q = F.query(F.collection(db, 'logins'), F.orderBy('at', 'desc'), F.limit(n));
       const s = await F.getDocs(q);
       return s.docs.map(d => ({ id: d.id, ...d.data(), at: toMs(d.data().at) }));
     },
-    async deleteUser(uid) { await F.deleteDoc(userDoc(uid)); }
+    async deleteUser(uid) { await F.deleteDoc(userDoc(uid)); try { await F.deleteDoc(F.doc(db, 'board', uid)); } catch (e) {} }
   };
 }
 
 // ---------------------------------------------------------------- Demo
 function demoBackend(cfg, ALL) {
-  const KEY = 'evb-demo-db';
+  const KEY = 'evb-demo-db-v4';
   let D;
   try { D = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { D = null; }
   const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) {} };
@@ -78,7 +84,7 @@ function demoBackend(cfg, ALL) {
     async register({ firstName, lastName, email }) {
       if (byEmail(email)) throw err('auth/email-already-in-use');
       const uid = 'u' + now().toString(36) + Math.random().toString(36).slice(2, 6), password = pin();
-      D.users[uid] = { uid, firstName, lastName, email, password, createdAt: now(), lastLogin: null, loginCount: 0, learned: {}, best: {} };
+      D.users[uid] = { uid, firstName, lastName, email, password, createdAt: now(), lastLogin: null, loginCount: 0, learned: {}, ex: {} };
       persist();
       return { emailSent: false, demoPassword: password };
     },
@@ -95,13 +101,18 @@ function demoBackend(cfg, ALL) {
     },
     async logout() { current = null; emit(); },
     async getProfile(uid) { return D.users[uid] ? { ...D.users[uid] } : null; },
-    async createProfile(uid, email, p) { D.users[uid] = { uid, email, ...p, createdAt: now(), loginCount: 0, learned: {}, best: {} }; persist(); },
+    async createProfile(uid, email, p) { D.users[uid] = { uid, email, ...p, createdAt: now(), loginCount: 0, learned: {}, ex: {} }; persist(); },
     async touchLogin(uid, profile) {
       const u = D.users[uid]; u.lastLogin = now(); u.loginCount = (u.loginCount || 0) + 1;
       D.logins.unshift({ id: 'l' + now(), uid, email: u.email, name: `${u.firstName} ${u.lastName}`, at: now() });
       D.logins = D.logins.slice(0, 500); persist();
     },
-    async saveProgress(uid, learned, best) { const u = D.users[uid]; if (u) { u.learned = learned; u.best = best; u.updatedAt = now(); persist(); } },
+    async saveProgress(uid, { learned, ex, g }) { const u = D.users[uid]; if (u) { u.learned = learned; u.ex = ex; if (g) u.g = g; u.updatedAt = now(); persist(); } },
+    async saveBoard() {},
+    async listBoard(wk) {
+      return Object.values(D.users).filter(u => u.g && u.g.wk === wk && !(cfg.adminEmails || ['admin@demo.uz']).includes(u.email))
+        .map(u => ({ uid: u.uid, name: `${u.firstName} ${u.lastName[0]}.`, wk, wxp: u.g.wxp, xp: u.g.xp, st: u.g.st, last: u.g.last }));
+    },
     async listUsers() { return Object.values(D.users).map(u => ({ ...u })); },
     async listLogins(n = 300) { return D.logins.slice(0, n); },
     async deleteUser(uid) { delete D.users[uid]; persist(); },
@@ -109,30 +120,36 @@ function demoBackend(cfg, ALL) {
   };
 }
 
+function demoG(skill, rnd) {
+  const d = Math.floor((now() - new Date().getTimezoneOffset() * 6e4) / 864e5), c = {};
+  for (let n = 1; n <= Math.round(skill * 12); n++) c[n] = 1 + Math.floor(rnd() * 3);
+  const xp = Math.round(skill * 900 + rnd() * 100), wxp = Math.round(skill * 160 * rnd());
+  return { xp, st: Math.round(skill * 20 * rnd()), last: rnd() < skill ? d : d - 3, wk: Math.floor((d + 3) / 7), wxp, day: {}, c, rv: {}, sp: Math.round(skill * 30), ls: Object.keys(c).length };
+}
 // Sample students so the admin panel has something to show in demo mode.
 function seed(cfg, ALL) {
   const D = { users: {}, logins: [] };
   const day = 864e5, t = now();
   const admin = (cfg.adminEmails && cfg.adminEmails[0]) || 'admin@demo.uz';
   D.users.admin = { uid: 'admin', firstName: 'Admin', lastName: "O'qituvchi", email: admin, password: 'admin123',
-    createdAt: t - 20 * day, lastLogin: t - 3600e3, loginCount: 12, learned: {}, best: {} };
+    createdAt: t - 20 * day, lastLogin: t - 3600e3, loginCount: 12, learned: {}, ex: {} };
   const people = [['Aziz', 'Karimov', 0.9, 'b'], ['Dilnoza', 'Rahimova', 0.75, 'e'], ['Jasur', 'Toshmatov', 0.4, 'b'],
-    ['Madina', 'Yusupova', 0.95, 'p'], ['Sardor', 'Aliyev', 0.15, 'b'], ['Nilufar', 'Ergasheva', 0.6, 'e'], ['Bekzod', 'Nazarov', 0.05, 'b']];
+    ['Madina', 'Yusupova', 0.95, 'p'], ['Sardor', 'Aliyev', 0.15, 'b'], ['Nilufar', 'Ergasheva', 0.6, 'e'], ['Bekzod', 'Nazarov', 0.05, 'b'], ['Kamola', 'Saidova', 0.5, 'i']];
   let r = 7; const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
   people.forEach(([f, l, skill, upto], k) => {
-    const uid = 'demo' + k, learned = {}, best = {};
-    for (const lv of ['b', 'e', 'p']) {
-      if ('bep'.indexOf(lv) > 'bep'.indexOf(upto)) break;
-      const pre = lv === 'b' ? '' : lv, units = Math.round(24 * (lv === upto ? skill : 1));
+    const uid = 'demo' + k, learned = {}, ex = {};
+    for (const lv of ['b', 'e', 'p', 'i']) {
+      if ('bepi'.indexOf(lv) > 'bepi'.indexOf(upto)) break;
+      const pre = lv === 'b' ? '' : lv, units = Math.round(ALL[lv].units.length * (lv === upto ? skill : 1));
       for (let u = 1; u <= units; u++) {
         for (let i = 0; i < 20; i++) if (rnd() < 0.55 + skill * 0.4) learned[pre + u + ':' + i] = true;
-        if (rnd() < 0.85) best[pre + u] = Math.min(15, Math.round(6 + skill * 9 * (0.7 + rnd() * 0.4)));
+        if (rnd() < 0.85) { const n = 1 + Math.floor(rnd() * 3), b = Math.min(15, Math.round(6 + skill * 9 * (0.7 + rnd() * 0.4))); ex[pre + u] = { b, f: Math.max(0, b - n), n, s: skill < 0.3 && rnd() < 0.6 ? n : 0, t: t - rnd() * 9 * day }; }
       }
     }
     const last = t - Math.floor(rnd() * 6 * day) - Math.floor(rnd() * 8) * 3600e3;
     const count = 2 + Math.floor(rnd() * 25);
     D.users[uid] = { uid, firstName: f, lastName: l, email: `${f.toLowerCase()}.${l.toLowerCase()}@mail.uz`, password: 'demo123',
-      createdAt: t - (10 + Math.floor(rnd() * 30)) * day, lastLogin: last, loginCount: count, learned, best, updatedAt: last };
+      createdAt: t - (10 + Math.floor(rnd() * 30)) * day, lastLogin: last, loginCount: count, learned, ex, updatedAt: last, g: demoG(skill, rnd) };
     for (let j = 0; j < Math.min(count, 6); j++)
       D.logins.push({ id: uid + j, uid, email: D.users[uid].email, name: `${f} ${l}`, at: last - j * (1 + rnd() * 2) * day });
   });

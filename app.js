@@ -3,7 +3,9 @@ import { createBackend } from './backend.js';
 const CFG = window.APP_CONFIG || {};
 const ALL = window.ALL;
 const ADMINS = (CFG.adminEmails || []).map(e => e.toLowerCase().trim());
-const LEVELS = [['b', 'Beginner', "Boshlang'ich", 'Начальный'], ['e', 'Elementary', 'Elementar', 'Элементарный'], ['p', 'Pre-Intermediate', "O'rta darajadan oldingi", 'Ниже среднего']];
+const LEVELS = [['b', 'Beginner', "Boshlang'ich", 'Начальный'], ['e', 'Elementary', 'Elementar', 'Элементарный'], ['p', 'Pre-Intermediate', "O'rta darajadan oldingi", 'Ниже среднего'], ['i', 'Intermediate', "O'rta", 'Средний']];
+const UNITS = lv => ALL[lv].units.length;          // 30 units in every level
+const WORDS = lv => UNITS(lv) * 20, POINTS = lv => UNITS(lv) * 15;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const norm = s => String(s).toLowerCase().replace(/[’`]/g, "'").replace(/[?!.,]/g, '').replace(/\s+/g, ' ').trim();
@@ -65,7 +67,7 @@ function picHTML(pic) {
 }
 
 // ---------- progress (synced to the server) ----------
-let P = { learned: {}, best: {} };
+let P = { learned: {}, ex: {}, g: {} };
 let me = null;            // { uid, email, profile }
 let backend = null;
 let saveTimer = null, dirty = false, registering = false;
@@ -76,8 +78,9 @@ function scheduleSave() {
 async function flush() {
   if (!dirty || !me) return;
   dirty = false;
-  try { await backend.saveProgress(me.uid, P.learned, P.best); }
-  catch (e) { dirty = true; toast(T("Saqlab bo'lmadi. Internetni tekshiring.", 'Не удалось сохранить. Проверьте интернет.')); }
+  try { await backend.saveProgress(me.uid, { learned: P.learned, ex: P.ex, g: P.g }); }
+  catch (e) { dirty = true; toast(T("Saqlab bo'lmadi. Internetni tekshiring.", 'Не удалось сохранить. Проверьте интернет.')); return; }
+  if (gDirty && me.profile && !isAdmin()) { gDirty = false; backend.saveBoard(me.uid, boardRow()).catch(() => {}); }
 }
 addEventListener('pagehide', flush);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
@@ -86,14 +89,18 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 const pre = lv => lv === 'b' ? '' : lv;
 const key = (u, i, lv) => pre(lv) + u + ':' + i;
 const bkey = (n, lv) => pre(lv) + n;
-const lvOfKey = k => /^[ep]/.test(k) ? k[0] : 'b';
-function stats(learned = {}, best = {}) {
-  const r = { b: { w: 0, x: 0 }, e: { w: 0, x: 0 }, p: { w: 0, x: 0 } };
-  for (const k in learned) if (learned[k]) r[lvOfKey(k)].w++;
-  for (const k in best) r[lvOfKey(k)].x += +best[k] || 0;
-  let W = 0, X = 0;
-  for (const lv in r) { r[lv].pct = Math.round((r[lv].w / 480 + r[lv].x / 360) / 2 * 100); W += r[lv].w; X += r[lv].x; }
-  r.all = { w: W, x: X, pct: Math.round((W / 1440 + X / 1080) / 2 * 100) };
+const lvOfKey = k => /^[epi]/.test(k) ? k[0] : 'b';
+// Only exercise results from the new system (ex) count; old 'best' scores are ignored.
+function stats(learned = {}, ex = {}) {
+  const r = {}; let W = 0, X = 0, TW = 0, TX = 0, N = 0, S = 0;
+  for (const [lv] of LEVELS) r[lv] = { w: 0, x: 0, n: 0, s: 0 };
+  for (const k in learned) if (learned[k] && r[lvOfKey(k)]) r[lvOfKey(k)].w++;
+  for (const k in ex) { const e = ex[k] || {}, o = r[lvOfKey(k)]; if (!o) continue; o.x += +e.b || 0; o.n += +e.n || 0; o.s += +e.s || 0; }
+  for (const [lv] of LEVELS) {
+    const o = r[lv]; o.pct = Math.round((o.w / WORDS(lv) + o.x / POINTS(lv)) / 2 * 100); o.xpct = Math.round(o.x / POINTS(lv) * 100);
+    W += o.w; X += o.x; TW += WORDS(lv); TX += POINTS(lv); N += o.n; S += o.s;
+  }
+  r.all = { w: W, x: X, n: N, s: S, pct: Math.round((W / TW + X / TX) / 2 * 100) };
   return r;
 }
 const learnedIn = (u, lv) => ALL[lv].units[u - 1].words.filter((w, i) => P.learned[key(u, i, lv)]).length;
@@ -167,11 +174,13 @@ const setLevel = lv => { LV = ALL[lv] ? lv : 'b'; L.level = LV; saveLocal(); };
 
 function route() {
   const h = location.hash;
-  const m = h.match(/^#(?:([ep])-)?unit-(\d+)$/), lm = h.match(/^#level-([bep])$/), am = h.match(/^#admin(?:-(progress|activity))?$/);
-  if (am) { view.page = 'admin'; admin.tab = am[1] || 'students'; }
+  const m = h.match(/^#(?:([epi])-)?unit-(\d+)$/), lm = h.match(/^#level-([bepi])$/), am = h.match(/^#admin(?:-(progress|activity))?$/);
+  if (h === '#game') { if (view.page !== 'play') view.page = 'game'; }
+  else if (h === '#board') { view.page = 'board'; board = null; }
+  else if (am) { view.page = 'admin'; admin.tab = am[1] || 'students'; }
   else if (m) {
-    const lv = m[1] || 'b', n = Math.min(24, Math.max(1, +m[2]));
-    if (view.page !== 'unit' || view.unit !== n || lv !== LV) view = { ...view, page: 'unit', unit: n, tab: 'words', card: 0, flip: false, order: null };
+    const lv = m[1] || 'b', n = Math.min(UNITS(lv), Math.max(1, +m[2]));
+    if (view.page !== 'unit' || view.unit !== n || lv !== LV) view = { ...view, page: 'unit', unit: n, tab: 'words', card: 0, flip: false, order: null, v: null };
     setLevel(lv);
   } else { view.page = 'home'; view.unit = 0; if (lm) setLevel(lm[1]); }
   render(); scrollTo(0, 0);
@@ -188,7 +197,8 @@ function render() {
     if (!isAdmin()) { location.hash = ''; return; }
     app.innerHTML = adminPage(); if (!admin.users && !admin.loading) loadAdmin(); return;
   }
-  app.innerHTML = view.page === 'unit' ? unitPage() : homePage();
+  if (view.page !== 'play') { clearInterval(startPlay.timer); G = null; }
+  app.innerHTML = view.page === 'unit' ? unitPage() : view.page === 'game' ? gamePage() : view.page === 'board' ? boardPage() : view.page === 'play' ? playPage() : homePage();
   const q = $('#q'); if (q) q.addEventListener('input', () => { $('#res').innerHTML = search(q.value); });
 }
 
@@ -233,7 +243,7 @@ function authPage() {
       ${backend.demo ? `<p class="hint">Demo: admin — <b>${esc(ADMINS[0] || 'admin@demo.uz')}</b> / <b>admin123</b>; ${T("o'quvchi", 'ученик')} — <b>aziz.karimov@mail.uz</b> / <b>demo123</b></p>` : ''}</form>`;
   return `${demoBar()}<div class="auth">
     <section class="auth-art"><h1>${esc(CFG.title || 'English Vocabulary')}</h1>
-      <p>${T("Ingliz tili so'zlarini o'rganing: 3 daraja, 72 unit, 1440 so'z. Talaffuz, kartochkalar va mashqlar.", 'Учите английские слова: 3 уровня, 72 юнита, 1440 слов. Произношение, карточки и упражнения.')}</p>
+      <p>${T("Ingliz tili so'zlarini o'rganing: 4 daraja, 120 unit, 2400 so'z. Talaffuz, kartochkalar va mashqlar.", 'Учите английские слова: 4 уровня, 120 юнитов, 2400 слов. Произношение, карточки и упражнения.')}</p>
       <div class="stickers"><span>🍎 apple</span><span>🏫 school</span><span>✈️ travel</span><span>🌍 environment</span><span>🎉 celebrate</span></div></section>
     <section class="auth-form">${form}</section></div>`;
 }
@@ -304,7 +314,7 @@ async function startSession(uid, email) {
   let profile = null;
   try { profile = await backend.getProfile(uid); } catch (e) { toast(errText(e)); }
   me = { uid, email, profile };
-  P = { learned: (profile && profile.learned) || {}, best: (profile && profile.best) || {} };
+  P = { learned: (profile && profile.learned) || {}, ex: (profile && profile.ex) || {}, g: fixG(profile && profile.g) };
   if (profile) {
     let flag = null; try { flag = sessionStorage.getItem('evb-login'); } catch (e) {}
     if (flag !== uid) {
@@ -320,16 +330,18 @@ function homePage() {
   return `${appbar(`<a class="brand" href="#level-${LV}">📘 <span class="full">${esc(CFG.title || 'English Vocabulary')}</span></a>`)}
   <header class="hero"><div class="wrap">
     <h1>${T('Salom', 'Привет')}, ${esc(name)}! 👋</h1>
-    <p>${T("English – O'zbekcha – Русский · 3 daraja · 1440 so'z", "English – Русский – O'zbekcha · 3 уровня · 1440 слов")}</p>
+    <p>${T("English – O'zbekcha – Русский · 4 daraja · 2400 so'z", "English – Русский – O'zbekcha · 4 уровня · 2400 слов")}</p>
     <div class="levels" role="tablist">${LEVELS.map(([c, n, uz, ru]) =>
-      `<button class="lvl" role="tab" data-level="${c}" aria-selected="${c === LV}"><b>${n}</b><small><span class="uzn">${T(uz, ru)} · </span>${totalLearned(c)}/480</small></button>`).join('')}</div>
-    <div class="stats"><div class="bar"><i style="width:${t / 480 * 100}%"></i></div><b>${esc(ALL[LV].name)}: ${t} / 480 ${T("so'z o'rganildi", 'слов выучено')}</b></div>
+      `<button class="lvl" role="tab" data-level="${c}" aria-selected="${c === LV}"><b>${n}</b><small><span class="uzn">${T(uz, ru)} · </span>${totalLearned(c)}/${WORDS(c)}</small></button>`).join('')}</div>
+    <div class="stats"><div class="bar"><i style="width:${t / WORDS(LV) * 100}%"></i></div><b>${esc(ALL[LV].name)}: ${t} / ${WORDS(LV)} ${T("so'z o'rganildi", 'слов выучено')}</b></div>
   </div></header>
   <main class="wrap">
+    <a class="gbanner" href="#game"><span class="gb-ic">🎮</span><span><b>${T("O'yin rejimi", 'Режим игры')}</b><small>${T("Darslar, XP, 🔥 streak va haftalik reyting", 'Уроки, XP, 🔥 серия и рейтинг недели')}</small></span>
+      <span class="gb-st">🔥 ${streakOf(P.g)} · ⚡ ${todayXP(P.g)}/${GOAL}</span></a>
     <div class="search"><input id="q" type="search" placeholder="${T("So'z qidirish / Search", 'Поиск слова / Search')}" autocomplete="off" aria-label="Search"></div>
     <div id="res"></div>
     <div class="grid">${ALL[LV].units.map(u => {
-      const l = learnedIn(u.n, LV), b = P.best[bkey(u.n, LV)];
+      const l = learnedIn(u.n, LV), b = (P.ex[bkey(u.n, LV)] || {}).b;
       return `<button class="tile" data-go="${u.n}"><span class="no">${u.n}</span><span class="em">${picHTML(u.words[0].pic)}</span>
         <b>${esc(u.en)}</b><small>${esc(tr(u))} · ${esc(tr2(u))}</small>
         <span class="mini"><span class="bar"><i style="width:${l / 20 * 100}%"></i></span>${l}/20${b != null ? ` · <span class="star">★</span> ${b}/15` : ''}</span></button>`;
@@ -347,11 +359,11 @@ function search(q) {
 }
 function unitPage() {
   const u = ALL[LV].units[view.unit - 1];
-  return `${appbar(`<a class="ib" href="#level-${LV}" aria-label="${T('Barcha unitlar', 'Все юниты')}">← ${T('Unitlar', 'Юниты')}</a><span class="crumb"><span class="lv">${esc(ALL[LV].name)}</span>Unit ${u.n}/24</span>`)}
+  return `${appbar(`<a class="ib" href="#level-${LV}" aria-label="${T('Barcha unitlar', 'Все юниты')}">← ${T('Unitlar', 'Юниты')}</a><span class="crumb"><span class="lv">${esc(ALL[LV].name)}</span>Unit ${u.n}/${UNITS(LV)}</span>`)}
   <div class="uhead"><div class="wrap">
     <button class="ib" data-go="${u.n - 1}" ${u.n === 1 ? 'disabled' : ''} aria-label="${T('Oldingi unit', 'Предыдущий юнит')}">‹</button>
     <h2>${u.n}. ${esc(u.en)}<small>${esc(tr(u))} · ${esc(tr2(u))} · ${learnedIn(u.n, LV)}/20 ${T("o'rganildi", 'выучено')}</small></h2>
-    <button class="ib" data-go="${u.n + 1}" ${u.n === 24 ? 'disabled' : ''} aria-label="${T('Keyingi unit', 'Следующий юнит')}">›</button>
+    <button class="ib" data-go="${u.n + 1}" ${u.n === UNITS(LV) ? 'disabled' : ''} aria-label="${T('Keyingi unit', 'Следующий юнит')}">›</button>
   </div></div>
   <main class="wrap">
     <div class="tabs" role="tablist">${[['words', T("📋 So'zlar", '📋 Слова')], ['cards', T('🃏 Kartalar', '🃏 Карточки')], ['ex', T('✏️ Mashqlar', '✏️ Упражнения')]].map(([k, l]) =>
@@ -393,51 +405,404 @@ function cards(u) {
       <button class="btn" data-sayslow="${esc(w.en)}">🐢 ${T('Sekin', 'Медленно')}</button><button class="btn" data-card="1">${T('Keyingi', 'Далее')} ›</button></div>
   </div>`;
 }
-// Exercise A and C follow the interface language (Uzbek or Russian translations).
-const wordByEn = (u, en) => u.words.find(w => norm(base(w.en)) === norm(base(en)));
-function aRight(u) {
-  if (LANG !== 'ru') return u.A.right;
-  const right = [];
-  u.A.left.forEach((en, i) => { right['abcde'.indexOf(u.A.ans[i])] = (wordByEn(u, en) || {}).ru || ''; });
-  return right;
+// ----- exercises: a new random variant every time, so answers can't be copied -----
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const findIn = (word, sent) => new RegExp("(?<![A-Za-z'])" + reEsc(word) + '(?![A-Za-z])', 'i').exec(sent);
+const sameWord = (x, en) => { x = x.toLowerCase().replace(/[^a-z]/g, ''); en = en.toLowerCase().replace(/[^a-z]/g, ''); return !!x && (x === en || x.includes(en) || en.includes(x)); };
+function shuffled(a) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function makeVariant(u) {
+  const idx = shuffled(u.words.map((_, i) => i));
+  const B = idx.filter(i => findIn(base(u.words[i].en), u.words[i].ex)).slice(0, 5);
+  const A = [], seen = new Set();
+  for (const i of idx) { if (A.length === 5) break; if (B.includes(i)) continue; const t = tr(u.words[i]); if (!seen.has(t)) { seen.add(t); A.push(i); } }
+  const C = idx.filter(i => !B.includes(i) && !A.includes(i)).slice(0, 15 - A.length - B.length);
+  return { A, B, C, perm: shuffled([0, 1, 2, 3, 4].slice(0, A.length)), checks: 0, shown: false, total: A.length + B.length + C.length };
 }
-function cItems(u) {
-  return u.C.map(it => {
-    if (LANG !== 'ru') return it;
-    const w = wordByEn(u, it.a);
-    return w ? { q: w.ru, lang: 'ru', a: it.a } : it;
-  });
+function variant(u) { if (!view.v || view.v.unit !== u.n || view.v.lv !== LV) view.v = { ...makeVariant(u), unit: u.n, lv: LV }; return view.v; }
+const aAnswer = (v, i) => 'abcde'[v.perm.indexOf(i)];
+function cPrompt(w) {
+  const lang = LANG === 'ru' || sameWord(w.uz, w.en) ? 'ru' : 'uz';
+  return { q: w[lang], lang };
 }
 function exercises(u) {
-  const Lt = 'abcde', b = P.best[bkey(u.n, LV)];
+  const Lt = 'abcde', v = variant(u), e = P.ex[bkey(u.n, LV)] || {}, W = u.words;
   return `<div class="ex-box"><h3>A. Match the English word with the ${T('Uzbek', 'Russian')} word.</h3>
     <p class="hint" style="margin-top:-6px">${T("Inglizcha so'zni o'zbekcha tarjimasi bilan moslang.", 'Соедините английское слово с русским переводом.')}</p>
-    <div class="match"><div>${u.A.left.map((w, i) => `<div class="q" data-a="${i}"><span class="n">${i + 1}.</span><b>${esc(w)}</b>
-      <select aria-label="${T('Javob', 'Ответ')} ${i + 1}"><option value="">—</option>${Lt.split('').map(l => `<option>${l}</option>`).join('')}</select><span class="fix"></span></div>`).join('')}</div>
-    <ul class="right-list">${aRight(u).map((w, i) => `<li><b>${Lt[i]})</b> ${esc(w)}</li>`).join('')}</ul></div></div>
+    <div class="match"><div>${v.A.map((wi, i) => `<div class="q" data-a="${i}"><span class="n">${i + 1}.</span><b>${esc(W[wi].en)}</b>
+      <select aria-label="${T('Javob', 'Ответ')} ${i + 1}"><option value="">—</option>${Lt.slice(0, v.A.length).split('').map(l => `<option>${l}</option>`).join('')}</select><span class="fix"></span></div>`).join('')}</div>
+    <ul class="right-list">${v.perm.map((ai, j) => `<li><b>${Lt[j]})</b> ${esc(tr(W[v.A[ai]]))}</li>`).join('')}</ul></div></div>
   <div class="ex-box"><h3>B. Complete the sentences.</h3>
     <p class="hint" style="margin-top:-6px">${T("Gaplarni ro'yxatdagi so'zlar bilan to'ldiring.", 'Дополните предложения словами из списка.')}</p>
-    <div class="bank">${u.B.bank.map(w => `<span>${esc(w)}</span>`).join('')}</div>
-    ${u.B.items.map((it, i) => `<div class="q" data-b="${i}"><span class="n">${i + 1}.</span>${esc(it.s).replace('_____', `<input aria-label="${T("Bo'sh joy", 'Пропуск')} ${i + 1}" autocomplete="off" autocapitalize="off" spellcheck="false">`)}<span class="fix"></span></div>`).join('')}</div>
+    <div class="bank">${v.B.map(i => base(W[i].en)).sort().map(w => `<span>${esc(w)}</span>`).join('')}</div>
+    ${v.B.map((wi, i) => { const w = W[wi], m = findIn(base(w.en), w.ex);
+      const s = esc(w.ex.slice(0, m.index)) + `<input aria-label="${T("Bo'sh joy", 'Пропуск')} ${i + 1}" autocomplete="off" autocapitalize="off" spellcheck="false">` + esc(w.ex.slice(m.index + m[0].length));
+      return `<div class="q" data-b="${i}"><span class="n">${i + 1}.</span>${s}<span class="fix"></span></div>`; }).join('')}</div>
   <div class="ex-box"><h3>C. Write in English.</h3>
     <p class="hint" style="margin-top:-6px">${T('Inglizcha yozing.', 'Напишите по-английски.')}</p>
-    ${cItems(u).map((it, i) => `<div class="q" data-c="${i}"><span class="n">${i + 1}.</span><b>${esc(it.q)}</b> — <input aria-label="English" autocomplete="off" autocapitalize="off" spellcheck="false"><span class="fix"></span></div>`).join('')}</div>
-  <div class="row" style="margin-bottom:40px">
-    <button class="btn or" data-act="check">✓ ${T('Tekshirish', 'Проверить')}</button><button class="btn" data-act="show">${T('Javoblar', 'Ответы')}</button><button class="btn" data-act="reset">↺ ${T('Qaytadan', 'Заново')}</button>
-    <span class="score" id="score">${b != null ? `${T('Eng yaxshi natija', 'Лучший результат')}: ${b}/15` : ''}</span></div>`;
+    ${v.C.map((wi, i) => `<div class="q" data-c="${i}"><span class="n">${i + 1}.</span><b>${esc(cPrompt(W[wi]).q)}</b> — <input aria-label="English" autocomplete="off" autocapitalize="off" spellcheck="false"><span class="fix"></span></div>`).join('')}</div>
+  <div class="row" style="margin-bottom:8px">
+    <button class="btn or" data-act="check">✓ ${T('Tekshirish', 'Проверить')}</button>
+    <button class="btn" data-act="show" ${v.checks ? '' : 'disabled'} title="${T("Avval tekshiring", 'Сначала проверьте')}">👁 ${T('Javoblar', 'Ответы')}</button>
+    <button class="btn" data-act="reset">🔀 ${T('Yangi variant', 'Новый вариант')}</button>
+    <span class="score" id="score">${e.b != null ? `${T('Eng yaxshi natija', 'Лучший результат')}: ${e.b}/15` : ''}</span></div>
+  <p class="hint" style="margin-bottom:40px">${T("Har safar savollar yangi tartibda chiqadi. Hisobga faqat har bir variantning birinchi tekshiruvi olinadi. Javoblarni ko'rish faqat tekshirgandan keyin ochiladi va o'qituvchingizga ko'rinadi.",
+    'Каждый раз вопросы новые. Засчитывается только первая проверка каждого варианта. Ответы можно открыть только после проверки — это видит учитель.')}</p>`;
 }
 function check(show) {
-  const u = ALL[LV].units[view.unit - 1], C = cItems(u); let ok = 0;
+  const u = ALL[LV].units[view.unit - 1], v = variant(u), W = u.words; let ok = 0;
+  if (show && !v.checks) { toast(T('Avval «Tekshirish» ni bosing.', 'Сначала нажмите «Проверить».')); return; }
   const mark = (el, good, ans) => { el.classList.toggle('good', good); el.classList.toggle('wrong', !good);
     el.querySelector('.fix').textContent = good ? ' ✓' : (show ? ' → ' + ans : ''); if (good) ok++; };
-  document.querySelectorAll('[data-a]').forEach(el => { const i = +el.dataset.a, s = el.querySelector('select'); if (show) s.value = u.A.ans[i]; mark(el, s.value === u.A.ans[i], u.A.ans[i]); });
-  document.querySelectorAll('[data-b]').forEach(el => { const it = u.B.items[+el.dataset.b], inp = el.querySelector('input'); if (show) inp.value = it.a; mark(el, norm(inp.value) === norm(it.a), it.a); });
-  document.querySelectorAll('[data-c]').forEach(el => { const it = C[+el.dataset.c], inp = el.querySelector('input'); if (show) inp.value = it.a;
-    const okSet = u.words.filter(w => w[it.lang] === it.q).map(w => norm(base(w.en))); mark(el, okSet.includes(norm(inp.value)), it.a); });
-  if (show) { $('#score').textContent = T("Javoblar ko'rsatildi", 'Ответы показаны'); return; }
-  const k = bkey(u.n, LV);
-  if (ok > (P.best[k] ?? -1)) { P.best[k] = ok; scheduleSave(); }
-  $('#score').textContent = `${ok}/15 ${ok === 15 ? T('🎉 Barakalla!', '🎉 Отлично!') : ok >= 11 ? T('👍 Yaxshi!', '👍 Хорошо!') : T("— yana urinib ko'ring", '— попробуйте ещё раз')}`;
+  document.querySelectorAll('[data-a]').forEach(el => { const i = +el.dataset.a, s = el.querySelector('select'), a = aAnswer(v, i); if (show) s.value = a; mark(el, s.value === a, a); });
+  document.querySelectorAll('[data-b]').forEach(el => { const w = W[v.B[+el.dataset.b]], a = base(w.en), inp = el.querySelector('input'); if (show) inp.value = a; mark(el, norm(inp.value) === norm(a), a); });
+  document.querySelectorAll('[data-c]').forEach(el => { const w = W[v.C[+el.dataset.c]], a = base(w.en), inp = el.querySelector('input'), p = cPrompt(w);
+    if (show) inp.value = a;
+    const okSet = W.filter(x => x[p.lang] === p.q).map(x => norm(base(x.en))); mark(el, okSet.includes(norm(inp.value)), a); });
+  const k = bkey(u.n, LV), e = P.ex[k] = P.ex[k] || {};
+  if (show) {
+    if (!v.shown) { v.shown = true; e.s = (e.s || 0) + 1; e.t = Date.now(); scheduleSave(); }
+    $('#score').textContent = T("Javoblar ko'rsatildi. Yangi variant bilan qayta urinib ko'ring.", 'Ответы показаны. Попробуйте новый вариант.');
+    return;
+  }
+  const counts = v.checks === 0 && !v.shown;
+  v.checks++;
+  $('[data-act=show]')?.removeAttribute('disabled');
+  if (counts) {
+    e.n = (e.n || 0) + 1; if (e.f == null) e.f = ok; e.b = Math.max(e.b || 0, ok); e.t = Date.now(); scheduleSave();
+    $('#score').textContent = `${ok}/15 ${ok === 15 ? T('🎉 Barakalla!', '🎉 Отлично!') : ok >= 11 ? T('👍 Yaxshi!', '👍 Хорошо!') : T("— yana urinib ko'ring", '— попробуйте ещё раз')}`;
+  } else {
+    $('#score').textContent = `${ok}/15 · ${T('hisobga olinmadi — yangi variant oling', 'не засчитано — возьмите новый вариант')}`;
+  }
+}
+
+// =====================================================================
+// ---------- GAME (Duolingo-style): path, lessons, XP, streak, review, speed, weekly ranking ----------
+// P.g = { xp, st (streak), last (day no), wk (week no), wxp (week XP), day:{dayNo:xp}, c:{unitKey:crowns 0-3}, rv:{wordKey:[box,dueDay]}, sp (speed best), ls (lessons) }
+const GOAL = 30;
+const dayNo = (ms = Date.now()) => Math.floor((ms - new Date(ms).getTimezoneOffset() * 6e4) / 864e5);
+const weekNo = d => Math.floor((d + 3) / 7);           // weeks start on Monday
+const newG = () => ({ xp: 0, st: 0, last: -9, wk: 0, wxp: 0, day: {}, c: {}, rv: {}, sp: 0, ls: 0 });
+const fixG = g => ({ ...newG(), ...(g || {}) });
+const streakOf = g => g && g.last >= dayNo() - 1 ? g.st || 0 : 0;
+const weekXP = g => g && g.wk === weekNo(dayNo()) ? g.wxp || 0 : 0;
+const todayXP = g => (g && g.day && g.day[dayNo()]) || 0;
+let gDirty = false, G = null;
+function addXP(n) {
+  const g = P.g, d = dayNo();
+  if (g.last !== d) { g.st = g.last === d - 1 ? (g.st || 0) + 1 : 1; g.last = d; }
+  if (g.wk !== weekNo(d)) { g.wk = weekNo(d); g.wxp = 0; }
+  g.xp += n; g.wxp += n; g.day[d] = (g.day[d] || 0) + n;
+  for (const k in g.day) if (+k < d - 13) delete g.day[k];
+  gDirty = true; scheduleSave();
+}
+const boardRow = () => ({ name: `${me.profile.firstName} ${(me.profile.lastName || '')[0] || ''}.`, wk: P.g.wk, wxp: P.g.wxp, xp: P.g.xp, st: P.g.st, last: P.g.last });
+const crowns = (n, lv = LV) => P.g.c[bkey(n, lv)] || 0;
+const unlocked = (n, lv = LV) => n === 1 || crowns(n - 1, lv) > 0;
+const parseKey = k => { const lv = lvOfKey(k), [n, i] = k.replace(/^[epi]/, '').split(':').map(Number); return { lv, n, i }; };
+const dueWords = () => Object.keys(P.g.rv).filter(k => P.g.rv[k][1] <= dayNo());
+
+// ----- question builder -----
+const pick = (arr, n) => shuffled(arr).slice(0, n);
+function optsFor(u, i, val, extra = () => true) {
+  const ans = val(u.words[i]), seen = new Set([norm(ans)]), out = [ans];
+  for (const j of shuffled(u.words.map((_, k) => k))) {
+    if (out.length === 4) break;
+    const v = val(u.words[j]); if (j === i || seen.has(norm(v)) || !extra(u.words[j])) continue;
+    seen.add(norm(v)); out.push(v);
+  }
+  return { ans, opts: shuffled(out) };
+}
+function mkQ(t, lv, n, i) {
+  const u = ALL[lv].units[n - 1], w = u.words[i], en = base(w.en), q = { t, lv, n, i, say: en };
+  const E = x => base(x.en);
+  if (t === 'pic') Object.assign(q, optsFor(u, i, E, x => x.pic !== w.pic));
+  else if (t === 'tr') Object.assign(q, optsFor(u, i, tr));
+  else if (t === 'rev' || t === 'listen') Object.assign(q, optsFor(u, i, E));
+  else if (t === 'fill') { const m = findIn(en, w.ex); Object.assign(q, optsFor(u, i, E), { pre: w.ex.slice(0, m.index), post: w.ex.slice(m.index + m[0].length) }); }
+  else if (t === 'type' || t === 'hear') {
+    const p = cPrompt(w); q.prompt = p.q; q.ans = en;
+    q.accept = t === 'hear' ? [norm(en)] : u.words.filter(x => x[p.lang] === p.q).map(x => norm(E(x)));
+  }
+  else if (t === 'tiles') { q.ans = en; const extra = pick('aeiourstlnm'.split('').filter(c => !en.toLowerCase().includes(c)), 2); q.tiles = shuffled([...en.split(''), ...extra]); q.prompt = cPrompt(w).q; }
+  else if (t === 'match') {
+    const seen = new Set(), ids = [i];  seen.add(tr(w));
+    for (const j of shuffled(u.words.map((_, k) => k))) { if (ids.length === 4) break; if (!seen.has(tr(u.words[j]))) { seen.add(tr(u.words[j])); ids.push(j); } }
+    q.ids = ids; q.right = shuffled(ids);
+  }
+  return q;
+}
+const fits = (t, w) => t === 'fill' ? !!findIn(base(w.en), w.ex)
+  : t === 'tiles' ? /^[A-Za-z]{2,11}$/.test(base(w.en)) : true;
+const PLAN = [
+  ['pic', 'tr', 'listen', 'rev', 'match', 'pic', 'tr', 'listen', 'rev', 'fill'],
+  ['tr', 'fill', 'type', 'listen', 'tiles', 'match', 'rev', 'type', 'pic', 'fill'],
+  ['type', 'hear', 'fill', 'tiles', 'match', 'type', 'tr', 'hear', 'fill', 'tiles']];
+function makeLesson(lv, n) {
+  const u = ALL[lv].units[n - 1], plan = PLAN[Math.min(2, crowns(n, lv))];
+  let pool = shuffled(u.words.map((_, k) => k)); const qs = [];
+  for (const t of plan) {
+    let j = pool.findIndex(k => fits(t, u.words[k]));
+    const tt = j < 0 ? 'tr' : t; if (j < 0) j = 0;
+    if (!pool.length) pool = shuffled(u.words.map((_, k) => k));
+    qs.push(mkQ(tt, lv, n, pool.splice(j, 1)[0]));
+  }
+  return qs;
+}
+function startPlay(mode, n) {
+  const base0 = { mode, lv: LV, n, hearts: 3, done: 0, correct: 0, wrong: 0, res: null, seen: new Set() };
+  if (mode === 'lesson') { if (!unlocked(n)) { toast(T("Avval oldingi darsni tugating 🔒", 'Сначала пройдите предыдущий урок 🔒')); return; } G = { ...base0, queue: makeLesson(LV, n) }; }
+  else if (mode === 'review') {
+    const due = shuffled(dueWords()).slice(0, 10);
+    if (!due.length) { toast(T("Hozircha takrorlash yo'q. Xato qilgan so'zlaringiz shu yerga tushadi.", 'Пока нечего повторять. Сюда попадают слова с ошибками.')); return; }
+    G = { ...base0, queue: due.map(k => { const p = parseKey(k); return mkQ(['tr', 'rev', 'type'][Math.floor(Math.random() * 3)], p.lv, p.n, p.i); }) };
+  } else if (mode === 'speed') {
+    const ws = []; ALL[LV].units.forEach(u => { if (crowns(u.n) > 0 || u.n === 1) ws.push(...u.words.map((w, i) => ({ w, u }))); });
+    G = { mode, pool: ws, score: 0, wrong: 0, t0: Date.now(), res: null }; nextSpeed();
+    clearInterval(startPlay.timer); startPlay.timer = setInterval(tickSpeed, 200);
+  }
+  G.total = G.queue ? G.queue.length : 0; resetQ();
+  view.page = 'play'; render(); scrollTo(0, 0); autoSay();
+}
+function resetQ() { if (!G) return; Object.assign(G, { sel: null, typed: '', pickd: [], matched: [], ml: null, mbad: null, state: 'ask' }); }
+const curQ = () => G && G.queue && G.queue[0];
+function autoSay() { const q = curQ(); if (q && (q.t === 'listen' || q.t === 'hear')) setTimeout(() => speak(q.say), 250); }
+function addReview(q) { P.g.rv[key(q.n, q.i, q.lv)] = [0, dayNo()]; }
+function gCheck() {
+  const q = curQ(); if (!q || G.state !== 'ask' || q.t === 'match') return;
+  let ok;
+  if (q.opts) { if (G.sel == null) return; ok = q.opts[G.sel] === q.ans; }
+  else if (q.t === 'tiles') { G.typed = G.pickd.map(k => q.tiles[k]).join(''); if (!G.typed) return; ok = norm(G.typed) === norm(q.ans); }
+  else { G.typed = ($('#gin') || {}).value || ''; if (!G.typed.trim()) return; ok = q.accept.includes(norm(G.typed)); }
+  G.state = ok ? 'ok' : 'bad';
+  const k = key(q.n, q.i, q.lv);
+  if (ok) {
+    G.correct++;
+    if (G.mode === 'review' && !G.seen.has(k) && P.g.rv[k]) { const b = P.g.rv[k][0] + 1; if (b >= 5) delete P.g.rv[k]; else P.g.rv[k] = [b, dayNo() + [1, 2, 4, 7, 14][b - 1]]; }
+  } else {
+    G.wrong++; G.seen.add(k); addReview(q);
+    if (G.mode === 'lesson') G.hearts--;
+    G.queue.push({ ...q, opts: q.opts && shuffled(q.opts), tiles: q.tiles && shuffled(q.tiles) });
+  }
+  speak(q.say); render();
+}
+function gNext() {
+  if (!G || G.state === 'ask') return;
+  if (G.state === 'ok') G.done++;
+  G.queue.shift();
+  if (G.mode === 'lesson' && G.hearts <= 0) { G.res = { fail: true }; scheduleSave(); render(); return; }
+  if (!G.queue.length) return finishPlay();
+  resetQ(); render(); autoSay();
+}
+// Anti-farming: XP is for NEW progress. Replays of a ★★★ lesson give 5 XP once per lesson per day
+// (only with ≥80% accuracy) and at most REPLAY_CAP XP per day in total.
+const REPLAY_CAP = 15, SPEED_CAP = 20;
+const todayCount = (arr) => arr && arr[0] === dayNo() ? arr[1] : 0;   // [day, value] pairs reset every day
+function finishPlay() {
+  let xp, note = '';
+  const acc = Math.round(G.correct / Math.max(1, G.correct + G.wrong) * 100), d = dayNo();
+  if (G.mode === 'lesson') {
+    const k = bkey(G.n, G.lv), c = P.g.c[k] || 0, perfect = G.hearts === 3;
+    P.g.lx = P.g.lx || {}; const played = todayCount(P.g.lx[k]);
+    if (c === 0) xp = 15 + (perfect ? 5 : 0);
+    else if (c < 3) xp = 10 + (perfect ? 5 : 0);
+    else {
+      const used = todayCount(P.g.rx);
+      if (played) { xp = 0; note = T("Bu darsdan bugun XP olgansiz. Yangi darsga o'ting yoki xatolarni takrorlang.", 'За этот урок сегодня XP уже получен. Переходите к новому уроку или повторяйте ошибки.'); }
+      else if (acc < 80) { xp = 0; note = T("Takroriy darsda XP olish uchun kamida 80% to'g'ri javob kerak.", 'Чтобы получить XP за повтор, нужно минимум 80% верных ответов.'); }
+      else if (used >= REPLAY_CAP) { xp = 0; note = T(`Takroriy darslardan bugungi limit (${REPLAY_CAP} XP) tugadi. Yangi darslar to'liq XP beradi!`, `Дневной лимит XP за повторы (${REPLAY_CAP}) исчерпан. Новые уроки дают полный XP!`); }
+      else { xp = 5; P.g.rx = [d, used + 5]; }
+    }
+    P.g.lx[k] = [d, played + 1];
+    for (const x in P.g.lx) if (P.g.lx[x][0] !== d) delete P.g.lx[x];
+    if (c < 3) P.g.c[k] = c + 1;
+    P.g.ls = (P.g.ls || 0) + 1;
+  } else xp = 2 * Math.max(0, G.total - G.seen.size);   // review: only words answered right the first time
+  if (xp) addXP(xp); else { gDirty = true; scheduleSave(); }
+  G.res = { xp, acc, note };
+  render();
+}
+// ----- speed game -----
+function nextSpeed() {
+  const a = G.pool[Math.floor(Math.random() * G.pool.length)], good = Math.random() < 0.5;
+  let shown = tr(a.w);
+  if (!good) { for (let k = 0; k < 20; k++) { const b = G.pool[Math.floor(Math.random() * G.pool.length)]; if (tr(b.w) !== shown) { shown = tr(b.w); break; } } }
+  G.cur = { en: base(a.w.en), pic: a.w.pic, shown, ok: shown === tr(a.w) };
+}
+function tickSpeed() {
+  if (!G || G.mode !== 'speed' || G.res) { clearInterval(startPlay.timer); return; }
+  const left = Math.max(0, 60 - (Date.now() - G.t0) / 1000), el = $('#sptime');
+  if (el) { el.style.width = left / 60 * 100 + '%'; $('#spsec').textContent = Math.ceil(left); }
+  if (left <= 0) {
+    clearInterval(startPlay.timer);
+    // guessing gives nothing: points = right − wrong; XP max 10 per game and SPEED_CAP per day
+    const pts = Math.max(0, G.score - G.wrong), used = todayCount(P.g.sx), best = pts > (P.g.sp || 0);
+    const xp = Math.max(0, Math.min(10, Math.round(pts / 2), SPEED_CAP - used));
+    G.pts = pts; if (xp) P.g.sx = [dayNo(), used + xp];
+    G.note = used + xp >= SPEED_CAP ? T(`Tezlik o'yinidan bugungi limit: ${SPEED_CAP} XP.`, `Дневной лимит XP в игре на скорость: ${SPEED_CAP}.`) : '';
+    if (best) P.g.sp = pts;
+    if (xp) addXP(xp); else { gDirty = true; scheduleSave(); }
+    G.res = { xp, best }; render();
+  }
+}
+function speedAnswer(yes) {
+  if (!G || G.mode !== 'speed' || G.res) return;
+  const ok = yes === G.cur.ok; if (ok) G.score++; else G.wrong++;
+  G.flash = ok ? 'ok' : 'bad'; nextSpeed(); render();
+}
+
+// ----- pages -----
+function gameStats() {
+  const g = P.g, st = streakOf(g), t = todayXP(g);
+  return `<div class="gstats">
+    <span class="gchip" title="${T('Ketma-ket kunlar', 'Дней подряд')}">🔥 <b>${st}</b> ${T('kun', 'дн.')}</span>
+    <span class="gchip" title="${T('Bugungi XP', 'XP сегодня')}">⚡ <b>${t}</b>/${GOAL} XP</span>
+    <span class="gchip" title="${T('Jami XP', 'Всего XP')}">💎 <b>${g.xp}</b></span></div>`;
+}
+function gamePage() {
+  const g = P.g, due = dueWords().length, t = todayXP(g);
+  let cur = ALL[LV].units.find(u => unlocked(u.n) && !crowns(u.n)); cur = cur ? cur.n : 0;
+  return `${appbar(`<a class="ib" href="#level-${LV}">← ${T('Unitlar', 'Юниты')}</a><span class="crumb"><span class="lv">${esc(ALL[LV].name)}</span>🎮 ${T("O'yin", 'Игра')}</span>`)}
+  <main class="wrap game">
+    ${gameStats()}
+    <div class="goal"><div class="bar"><i style="width:${Math.min(100, t / GOAL * 100)}%"></i></div><small>${t >= GOAL ? T('🎯 Kunlik maqsad bajarildi!', '🎯 Дневная цель выполнена!') : T(`Kunlik maqsad: ${GOAL} XP`, `Цель на день: ${GOAL} XP`)}</small></div>
+    <div class="gacts">
+      <button class="gbtn" data-gact="review">🔁 ${T('Xatolarni takrorlash', 'Повторить ошибки')}${due ? `<em>${due}</em>` : ''}</button>
+      <button class="gbtn" data-gact="speed">⏱️ ${T('Tezlik o\'yini', 'Игра на скорость')}${g.sp ? `<em class="lt">${T('rekord', 'рекорд')} ${g.sp}</em>` : ''}</button>
+      <a class="gbtn" href="#board">🏆 ${T('Haftalik reyting', 'Рейтинг недели')}</a></div>
+    <div class="levels" role="tablist">${LEVELS.map(([c, n]) => `<button class="lvl" data-glevel="${c}" aria-selected="${c === LV}"><b>${n}</b><small>${ALL[c].units.filter(u => crowns(u.n, c)).length}/${UNITS(c)}</small></button>`).join('')}</div>
+    <div class="path">${ALL[LV].units.map(u => {
+      const c = crowns(u.n), open = unlocked(u.n), x = Math.round(Math.sin(u.n * 0.85) * 34);
+      return `<button class="node ${c >= 3 ? 'gold' : c ? 'done' : open ? 'open' : 'lock'} ${u.n === cur ? 'cur' : ''}" data-lesson="${u.n}" style="--x:${x}%">
+        ${u.n === cur ? `<span class="start">${T('BOSHLASH', 'НАЧАТЬ')}</span>` : ''}
+        <span class="disc">${open ? picHTML(u.words[0].pic) : '🔒'}</span>
+        <span class="crowns">${'★'.repeat(c)}${'☆'.repeat(3 - c)}</span>
+        <small>${u.n}. ${esc(u.en)}</small></button>`; }).join('')}</div>
+    <p class="hint" style="text-align:center;margin:20px 0 40px">${T("Har bir dars — 10 ta savol va 3 ta ❤️. Darsni 3 marta o'tsangiz ★★★ bo'ladi, har safar qiyinroq. Yangi dars — 20 XP gacha, ★★★ darsni takrorlash — kuniga bir marta 5 XP. Xato qilgan so'zlar «Takrorlash»ga tushadi.", 'Каждый урок — 10 вопросов и 3 ❤️. Пройдите урок 3 раза — ★★★, каждый раз сложнее. Новый урок — до 20 XP, повтор урока ★★★ — 5 XP раз в день. Слова с ошибками попадают в «Повторение».')}</p>
+  </main>`;
+}
+const QTITLE = {
+  pic: ["Bu nima? To'g'ri so'zni tanlang", 'Что это? Выберите слово'],
+  tr: ["Tarjimasini tanlang", 'Выберите перевод'],
+  rev: ["Inglizchasini tanlang", 'Выберите английское слово'],
+  listen: ["Eshiting va tanlang", 'Послушайте и выберите'],
+  fill: ["Bo'sh joyni to'ldiring", 'Заполните пропуск'],
+  type: ["Inglizcha yozing", 'Напишите по-английски'],
+  hear: ["Eshitganingizni yozing", 'Напишите, что слышите'],
+  tiles: ["Harflardan so'z tuzing", 'Составьте слово из букв'],
+  match: ["Juftlarini toping", 'Найдите пары'] };
+function qHTML(q) {
+  const u = ALL[q.lv].units[q.n - 1], w = u.words[q.i], dis = G.state !== 'ask' ? 'disabled' : '';
+  const head = `<h2 class="qt">${T(...QTITLE[q.t])}</h2>`;
+  const opts = (show = x => esc(x)) => `<div class="gopts">${q.opts.map((o, k) => {
+    const cls = G.state === 'ask' ? (G.sel === k ? 'sel' : '') : o === q.ans ? 'right' : G.sel === k ? 'wrongo' : '';
+    return `<button class="gopt ${cls}" data-gopt="${k}" ${dis}><span class="kb">${k + 1}</span>${show(o)}</button>`; }).join('')}</div>`;
+  const sayBtn = (big) => `<button class="say ${big ? 'big' : ''}" data-say="${esc(q.say)}" aria-label="Listen">🔊</button>`;
+  switch (q.t) {
+    case 'pic': return head + `<div class="qbig pic">${picHTML(w.pic)}</div>` + opts();
+    case 'tr': return head + `<div class="qbig">${sayBtn()}<b>${esc(q.say)}</b></div>` + opts();
+    case 'rev': return head + `<div class="qbig"><b>${esc(tr(w))}</b></div>` + opts();
+    case 'listen': return head + `<div class="qbig">${sayBtn(1)}<button class="say slow" data-sayslow="${esc(q.say)}">🐢</button></div>` + opts();
+    case 'fill': return head + `<div class="qsent">${esc(q.pre)}<span class="blank">${G.sel != null ? esc(q.opts[G.sel]) : '_____'}</span>${esc(q.post)}</div><p class="hint">${esc(tr(w))}</p>` + opts();
+    case 'type': return head + `<div class="qbig"><b>${esc(q.prompt)}</b></div><input id="gin" class="gin" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(G.typed)}" ${dis} placeholder="${T('Inglizcha yozing…', 'Пишите по-английски…')}">`;
+    case 'hear': return head + `<div class="qbig">${sayBtn(1)}<button class="say slow" data-sayslow="${esc(q.say)}">🐢</button></div><input id="gin" class="gin" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(G.typed)}" ${dis} placeholder="${T('Eshitganingizni yozing…', 'Напишите, что слышите…')}">`;
+    case 'tiles': return head + `<div class="qbig"><b>${esc(q.prompt)}</b></div>
+      <div class="tline">${G.pickd.map((k, j) => `<button class="tile2" data-gundo="${j}" ${dis}>${esc(q.tiles[k])}</button>`).join('') || '&nbsp;'}</div>
+      <div class="tbank">${q.tiles.map((c, k) => `<button class="tile2 ${G.pickd.includes(k) ? 'used' : ''}" data-gtile="${k}" ${dis || (G.pickd.includes(k) ? 'disabled' : '')}>${esc(c)}</button>`).join('')}</div>`;
+    case 'match': return head + `<div class="mgrid"><div>${q.ids.map(i => `<button class="gopt ${G.matched.includes(i) ? 'gone' : G.ml === i ? 'sel' : ''} ${G.mbad && G.mbad[0] === i ? 'wrongo' : ''}" data-gl="${i}" ${G.matched.includes(i) ? 'disabled' : ''}>${esc(base(u.words[i].en))}</button>`).join('')}</div>
+      <div>${q.right.map(i => `<button class="gopt ${G.matched.includes(i) ? 'gone' : ''} ${G.mbad && G.mbad[1] === i ? 'wrongo' : ''}" data-gr="${i}" ${G.matched.includes(i) ? 'disabled' : ''}>${esc(tr(u.words[i]))}</button>`).join('')}</div></div>`;
+  }
+}
+function playPage() {
+  if (!G) { view.page = 'game'; return gamePage(); }
+  const quit = `<button class="ib x" data-gact="quit" aria-label="${T('Chiqish', 'Выйти')}">✕</button>`;
+  if (G.mode === 'speed') {
+    if (G.res) return resultHTML('⏱️', T(`${G.pts} ball`, `${G.pts} очков`),
+      [[`+${G.res.xp}`, 'XP'], [G.score, T("to'g'ri", 'верно')], [G.wrong, T('xato', 'ошибок')], [P.g.sp, T('rekord', 'рекорд')]],
+      (G.res.best ? T('🎉 Yangi rekord!', '🎉 Новый рекорд!') : '') + `<small class="rwarn">${T("Ball = to'g'ri − xato. Taxmin qilib bosish foyda bermaydi.", 'Очки = верно − ошибки. Угадывать бесполезно.')}${G.note ? '<br>' + esc(G.note) : ''}</small>`);
+    const left = Math.max(0, 60 - (Date.now() - G.t0) / 1000);
+    return `<div class="play"><div class="ptop">${quit}<div class="pbar2 time"><i id="sptime" style="width:${left / 60 * 100}%"></i></div><b class="spn">⏱ <span id="spsec">${Math.ceil(left)}</span></b></div>
+      <div class="pq speed ${G.flash || ''}"><h2 class="qt">${T("Tarjima to'g'rimi?", 'Перевод верный?')}</h2>
+        <div class="qbig pic">${picHTML(G.cur.pic)}</div><div class="qbig"><b>${esc(G.cur.en)}</b></div><div class="qbig sub">= ${esc(G.cur.shown)}</div>
+        <div class="spbtns"><button class="gbig no" data-gact="sp-no">✗ ${T("Noto'g'ri", 'Неверно')}</button><button class="gbig yes" data-gact="sp-yes">✓ ${T("To'g'ri", 'Верно')}</button></div>
+        <p class="hint" style="text-align:center">${T('Ball', 'Очки')}: <b>${Math.max(0, G.score - G.wrong)}</b> · ✓${G.score} ✗${G.wrong} · ← / →</p></div></div>`;
+  }
+  if (G.res) {
+    if (G.res.fail) return resultHTML('💔', T('Jonlar tugadi', 'Жизни закончились'), [[G.correct, T("to'g'ri", 'верно')], [G.wrong, T('xato', 'ошибок')]],
+      T("Xavotir olmang — xato so'zlar «Takrorlash»ga qo'shildi.", 'Не страшно — слова с ошибками добавлены в «Повторение».'), true);
+    return resultHTML('🎉', G.mode === 'review' ? T('Takrorlash tugadi!', 'Повторение завершено!') : T('Dars tugadi!', 'Урок пройден!'),
+      [[`+${G.res.xp}`, 'XP'], [G.res.acc + '%', T('aniqlik', 'точность')], ['🔥 ' + streakOf(P.g), T('kun ketma-ket', 'дней подряд')]],
+      (G.mode === 'lesson' ? `${'★'.repeat(crowns(G.n, G.lv))}${'☆'.repeat(3 - crowns(G.n, G.lv))}` : '') + (G.res.note ? `<small class="rwarn">${esc(G.res.note)}</small>` : ''));
+  }
+  const q = curQ(), pct = G.done / G.total * 100;
+  const hearts = G.mode === 'lesson' ? `<b class="hearts">${'❤️'.repeat(Math.max(0, G.hearts))}${'🤍'.repeat(3 - Math.max(0, G.hearts))}</b>` : '';
+  const u = ALL[q.lv].units[q.n - 1], w = u.words[q.i];
+  const foot = G.state === 'ask'
+    ? (q.t === 'match' ? `<span class="hint">${T("Inglizcha so'zni, keyin tarjimasini bosing", 'Нажмите английское слово, затем перевод')}</span>` : `<button class="btn or gcheck" data-gact="check">${T('Tekshirish', 'Проверить')}</button>`)
+    : `<div class="fb"><b>${G.state === 'ok' ? T("✅ Barakalla!", '✅ Отлично!') : T("❌ To'g'ri javob:", '❌ Правильный ответ:')}</b>
+        ${G.state === 'bad' || q.t !== 'match' ? `<span>${esc(base(w.en))} — ${esc(tr(w))}</span>` : ''}</div>
+       <button class="btn ${G.state === 'ok' ? 'or' : 'no'} gcheck" data-gact="next">${T('Davom etish', 'Дальше')}</button>`;
+  return `<div class="play"><div class="ptop">${quit}<div class="pbar2"><i style="width:${pct}%"></i></div>${hearts}</div>
+    <div class="pq">${qHTML(q)}</div>
+    <div class="pfoot ${G.state}"><div class="wrap2">${foot}</div></div></div>`;
+}
+function resultHTML(icon, title, cards, note, retry) {
+  return `<div class="play res"><div class="pq"><div class="ricon">${icon}</div><h2>${title}</h2>
+    ${note ? `<p class="rnote">${note}</p>` : ''}
+    <div class="rcards">${cards.map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
+    <div class="row" style="justify-content:center">${retry ? `<button class="btn" data-gact="again">↻ ${T('Qaytadan', 'Заново')}</button>` : G.mode === 'speed' ? `<button class="btn" data-gact="speed">↻ ${T('Yana', 'Ещё раз')}</button>` : ''}
+      <button class="btn or" data-gact="quit">${T('Davom etish', 'Продолжить')}</button></div></div></div>`;
+}
+let board = null;
+function boardPage() {
+  if (!board) { board = 'loading'; backend.listBoard(weekNo(dayNo())).then(r => { board = r; render(); }).catch(() => { board = 'err'; render(); }); }
+  const wk = weekNo(dayNo()), endDay = new Date((wk * 7 + 3) * 864e5 + new Date().getTimezoneOffset() * 6e4);
+  const daysLeft = wk * 7 + 3 - dayNo();
+  let list = Array.isArray(board) ? [...board] : [];
+  const mine = { uid: me.uid, ...boardRow(), wxp: weekXP(P.g) };
+  list = list.filter(r => r.uid !== me.uid && r.wxp > 0); if (!isAdmin()) list.push(mine);
+  list.sort((a, b) => b.wxp - a.wxp);
+  return `${appbar(`<a class="ib" href="#game">← 🎮 ${T("O'yin", 'Игра')}</a><span class="crumb">🏆 ${T('Haftalik reyting', 'Рейтинг недели')}</span>`)}
+  <main class="wrap game" style="max-width:640px">
+    ${gameStats()}
+    <p class="hint" style="text-align:center">${T(`Har dushanba reyting yangilanadi. Hafta tugashiga ${daysLeft} kun qoldi.`, `Рейтинг обнуляется каждый понедельник. До конца недели: ${daysLeft} дн.`)}</p>
+    ${board === 'loading' ? `<p class="empty">${T('Yuklanmoqda…', 'Загрузка…')}</p>` : board === 'err' ? `<p class="empty">${T("Reytingni yuklab bo'lmadi. O'qituvchi Firestore qoidalarini yangilashi kerak.", 'Не удалось загрузить рейтинг. Учителю нужно обновить правила Firestore.')}</p>` : ''}
+    <ol class="board">${list.map((r, k) => `<li class="${r.uid === me.uid ? 'me' : ''}"><span class="rk">${['🥇', '🥈', '🥉'][k] || k + 1}</span><b>${esc(r.name)}</b>
+      <span class="hint">🔥 ${r.last >= dayNo() - 1 ? r.st || 0 : 0}</span><span class="xp">${r.wxp} XP</span></li>`).join('')}</ol>
+  </main>`;
+}
+function gameClick(d, t) {
+  if (d.lesson) { startPlay('lesson', +d.lesson); return true; }
+  if (d.glevel) { setLevel(d.glevel); render(); return true; }
+  if (!d.gact && !('gopt' in d) && !('gtile' in d) && !('gundo' in d) && !('gl' in d) && !('gr' in d)) return false;
+  if ('gopt' in d) { if (G.state === 'ask') { G.sel = +d.gopt; const q = curQ(); if (q.t === 'rev' || q.t === 'pic' || q.t === 'listen') speak(q.opts[G.sel]); render(); } return true; }
+  if ('gtile' in d) { if (G.state === 'ask') { G.pickd.push(+d.gtile); render(); } return true; }
+  if ('gundo' in d) { if (G.state === 'ask') { G.pickd.splice(+d.gundo, 1); render(); } return true; }
+  if ('gl' in d) { G.ml = +d.gl; G.mbad = null; speak(base(ALL[curQ().lv].units[curQ().n - 1].words[+d.gl].en)); render(); return true; }
+  if ('gr' in d) {
+    const q = curQ(); if (G.ml == null) return true;
+    if (+d.gr === G.ml) { G.matched.push(G.ml); G.ml = null; G.mbad = null; if (G.matched.length === q.ids.length) { G.state = 'ok'; G.correct++; } }
+    else { G.mbad = [G.ml, +d.gr]; G.wrong++; G.ml = null; }
+    render(); return true;
+  }
+  switch (d.gact) {
+    case 'check': gCheck(); break;
+    case 'next': gNext(); break;
+    case 'quit': clearInterval(startPlay.timer); G = null; view.page = 'game'; if (location.hash !== '#game') location.hash = 'game'; else render(); break;
+    case 'again': startPlay(G.mode, G.n); break;
+    case 'review': startPlay('review'); break;
+    case 'speed': startPlay('speed'); break;
+    case 'sp-yes': speedAnswer(true); break;
+    case 'sp-no': speedAnswer(false); break;
+  }
+  return true;
+}
+function gameKey(e) {
+  if (view.page !== 'play' || !G || !$('#modal').hidden) return false;
+  if (G.mode === 'speed') { if (e.key === 'ArrowRight') speedAnswer(true); else if (e.key === 'ArrowLeft') speedAnswer(false); return true; }
+  if (e.key === 'Enter') { e.preventDefault(); if (G.res) { gameClick({ gact: 'quit' }); } else if (G.state === 'ask') gCheck(); else gNext(); return true; }
+  const q = curQ(); if (!q || G.state !== 'ask') return false;
+  if (q.opts && /^[1-4]$/.test(e.key) && !e.target.matches('input')) { G.sel = +e.key - 1; render(); return true; }
+  return false;
 }
 
 // ----- settings sheet & menu -----
@@ -466,6 +831,7 @@ function toggleMenu(btn) {
   div.innerHTML = `<div class="who"><b>${esc(me.profile.firstName)} ${esc(me.profile.lastName)}</b><small>${esc(me.email)}</small></div>
     ${view.page === 'admin' ? `<a href="#level-${LV}">📘 ${T("O'quv sahifasi", 'Учебная страница')}</a>` : ''}
     ${isAdmin() && view.page !== 'admin' ? `<a href="#admin">🛠️ Admin panel</a>` : ''}
+    ${view.page !== 'admin' ? `<a href="#game">🎮 ${T("O'yin", 'Игра')}</a><a href="#board">🏆 ${T('Reyting', 'Рейтинг')}</a>` : ''}
     <button data-lang="${LANG === 'ru' ? 'uz' : 'ru'}">🌐 ${LANG === 'ru' ? "O'zbekcha" : 'Русский'}</button>
     <button data-act="settings">⚙️ ${T('Sozlamalar', 'Настройки')}</button><button data-act="logout">🚪 ${T('Chiqish', 'Выйти')}</button>`;
   $('.appbar').appendChild(div); btn && btn.setAttribute('aria-expanded', 'true');
@@ -479,7 +845,7 @@ async function loadAdmin() {
   admin.loading = false; if (view.page === 'admin') render();
 }
 function students() {
-  return (admin.users || []).filter(u => !ADMINS.includes((u.email || '').toLowerCase())).map(u => ({ ...u, s: stats(u.learned, u.best) }));
+  return (admin.users || []).filter(u => !ADMINS.includes((u.email || '').toLowerCase())).map(u => ({ ...u, s: stats(u.learned, u.ex), g: fixG(u.g) }));
 }
 function adminPage() {
   const tabs = [['students', "👥 O'quvchilar"], ['progress', '📊 Progress'], ['activity', '🕒 Faollik']];
@@ -498,7 +864,7 @@ function adminStudents() {
   const avg = list.length ? Math.round(list.reduce((a, u) => a + u.s.all.pct, 0) / list.length) : 0;
   const q = norm(admin.q);
   const val = (u, k) => ({ name: (u.lastName + ' ' + u.firstName).toLowerCase(), email: u.email, createdAt: u.createdAt || 0, lastLogin: u.lastLogin || 0,
-    loginCount: u.loginCount || 0, b: u.s.b.pct, e: u.s.e.pct, p: u.s.p.pct, all: u.s.all.pct }[k]);
+    loginCount: u.loginCount || 0, b: u.s.b.pct, e: u.s.e.pct, p: u.s.p.pct, i: u.s.i.pct, all: u.s.all.pct, n: u.s.all.n, sh: u.s.all.s, xp: u.g.xp, st: streakOf(u.g) }[k]);
   const rows = list.filter(u => !q || norm(`${u.firstName} ${u.lastName} ${u.email}`).includes(q))
     .sort((a, b) => { const x = val(a, admin.sort), y = val(b, admin.sort); return (x > y ? 1 : x < y ? -1 : 0) * admin.dir; });
   const th = (k, l, num) => `<th class="${num ? 'num' : ''}"><button data-sort="${k}">${l}${admin.sort === k ? (admin.dir > 0 ? ' ▲' : ' ▼') : ''}</button></th>`;
@@ -509,25 +875,27 @@ function adminStudents() {
       <div class="stat"><b>${avg}%</b><span>O'rtacha progress</span></div></div>
     <div class="toolbar"><input id="aq" type="search" placeholder="Ism, familiya yoki email bo'yicha qidirish" value="${esc(admin.q)}">
       <button class="btn" data-act="csv">⬇️ Excel (CSV)</button></div>
-    ${rows.length ? `<div class="scroll"><table class="t st-list"><thead><tr>${th('name', 'Familiya, ism')}${th('email', 'Email')}${th('createdAt', "Ro'yxatdan o'tgan")}${th('lastLogin', 'Oxirgi kirish')}${th('loginCount', 'Kirishlar', 1)}${th('b', 'Beginner')}${th('e', 'Elementary')}${th('p', 'Pre-Int')}${th('all', 'Umumiy')}</tr></thead>
+    ${rows.length ? `<div class="scroll"><table class="t st-list"><thead><tr>${th('name', 'Familiya, ism')}${th('email', 'Email')}${th('createdAt', "Ro'yxatdan o'tgan")}${th('lastLogin', 'Oxirgi kirish')}${th('loginCount', 'Kirishlar', 1)}${th('b', 'Beginner')}${th('e', 'Elementary')}${th('p', 'Pre-Int')}${th('i', 'Intermed.')}${th('all', 'Umumiy')}${th('n', 'Urinishlar', 1)}${th('sh', 'Javob ko\'rdi', 1)}${th('xp', '💎 XP', 1)}${th('st', '🔥', 1)}</tr></thead>
     <tbody>${rows.map(u => `<tr data-student="${esc(u.uid)}">
       <td class="c-name"><span class="dot ${u.lastLogin && t - u.lastLogin < day ? '' : 'off'}"></span><b>${esc(u.lastName)} ${esc(u.firstName)}</b></td>
       <td class="c-email">${esc(u.email)}</td><td class="c-reg" data-l="Ro'yxatdan:">${fmtDate(u.createdAt)}</td><td class="c-last" data-l="Oxirgi kirish:" title="${fmtTime(u.lastLogin)}">${ago(u.lastLogin)}</td>
-      <td class="num c-cnt" data-l="Kirishlar:">${u.loginCount || 0}</td><td data-l="Beginner">${pbar(u.s.b.pct)}</td><td data-l="Elementary">${pbar(u.s.e.pct)}</td><td data-l="Pre-Int">${pbar(u.s.p.pct)}</td><td class="c-all" data-l="Umumiy">${pbar(u.s.all.pct)}</td></tr>`).join('')}</tbody></table></div>`
+      <td class="num c-cnt" data-l="Kirishlar:">${u.loginCount || 0}</td><td data-l="Beginner">${pbar(u.s.b.pct)}</td><td data-l="Elementary">${pbar(u.s.e.pct)}</td><td data-l="Pre-Int">${pbar(u.s.p.pct)}</td><td data-l="Intermed.">${pbar(u.s.i.pct)}</td><td class="c-all" data-l="Umumiy">${pbar(u.s.all.pct)}</td><td class="num" data-l="Urinishlar:">${u.s.all.n}</td><td class="num${u.s.all.s > u.s.all.n / 2 && u.s.all.s > 2 ? ' warn' : ''}" data-l="Javob ko'rdi:">${u.s.all.s}</td><td class="num" data-l="XP:">${u.g.xp}</td><td class="num" data-l="Streak:">${streakOf(u.g)}</td></tr>`).join('')}</tbody></table></div>`
     : `<p class="empty">${list.length ? 'Hech kim topilmadi.' : "Hali hech kim ro'yxatdan o'tmagan. Saytingiz linkini o'quvchilarga yuboring."}</p>`}
-    <p class="hint">Foiz = (o'rganilgan so'zlar ulushi + mashqlar ballari ulushi) / 2. Qatorni bosing — unitlar bo'yicha batafsil.</p>`;
+    <p class="hint">Foiz = (o'rganilgan so'zlar ulushi + mashqlar ballari ulushi) / 2. Mashq bali — har bir variantning faqat birinchi tekshiruvi (javoblarni ko'rgandan keyingi urinishlar hisoblanmaydi). «Javob ko'rdi» — o'quvchi necha marta javoblarni ochgani. Eski tizimdagi ballar hisobga olinmaydi. Qatorni bosing — unitlar bo'yicha batafsil.</p>`;
 }
 function studentDetail(uid) {
   const u = students().find(x => x.uid === uid); if (!u) return;
   const m = $('#modal');
   m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><button class="btn sm x" data-act="close">✕</button>
     <h2>${esc(u.lastName)} ${esc(u.firstName)}</h2><p class="hint">${esc(u.email)} · ro'yxatdan o'tgan: ${fmtDate(u.createdAt)} · oxirgi kirish: ${fmtTime(u.lastLogin)} · kirishlar: ${u.loginCount || 0}</p>
-    <div class="cards">${LEVELS.map(([c, n]) => `<div class="stat"><b>${u.s[c].pct}%</b><span>${n}: ${u.s[c].w}/480 so'z · ${u.s[c].x}/360 ball</span></div>`).join('')}
+    <div class="cards">${LEVELS.map(([c, n]) => `<div class="stat"><b>${u.s[c].pct}%</b><span>${n}: ${u.s[c].w}/${WORDS(c)} so'z · ${u.s[c].x}/${POINTS(c)} ball · ${u.s[c].n} urinish · ${u.s[c].s} marta javob ko'rdi</span></div>`).join('')}
       <div class="stat"><b>${u.s.all.pct}%</b><span>Umumiy</span></div></div>
+    <div class="cards"><div class="stat"><b>💎 ${u.g.xp}</b><span>Jami XP · bu hafta ${weekXP(u.g)}</span></div><div class="stat"><b>🔥 ${streakOf(u.g)}</b><span>kun ketma-ket</span></div>
+      <div class="stat"><b>🎮 ${u.g.ls || 0}</b><span>o'yin darsi o'tilgan</span></div><div class="stat"><b>⏱️ ${u.g.sp || 0}</b><span>tezlik rekordi · ${Object.keys(u.g.rv || {}).length} so'z takrorlashda</span></div></div>
     ${LEVELS.map(([c, n]) => `<h3 style="margin:14px 0 0">${n}</h3><div class="ugrid">${ALL[c].units.map(un => {
-      const w = ALL[c].units[un.n - 1].words.filter((_, i) => u.learned && u.learned[key(un.n, i, c)]).length, b = u.best && u.best[bkey(un.n, c)];
+      const w = ALL[c].units[un.n - 1].words.filter((_, i) => u.learned && u.learned[key(un.n, i, c)]).length, e = (u.ex && u.ex[bkey(un.n, c)]) || {}, b = e.b;
       const pct = (w / 20 + (b || 0) / 15) / 2, bg = pct ? `color-mix(in srgb, var(--or) ${Math.round(15 + pct * 75)}%, var(--paper))` : 'var(--paper)';
-      return `<div class="ucell" style="background:${bg};${pct > .55 ? 'color:#fff' : ''}" title="${esc(un.en)}"><b>${un.n}</b>${w}/20 so'z<br>${b != null ? b + '/15 ball' : '— mashq'}</div>`; }).join('')}</div>`).join('')}
+      return `<div class="ucell" style="background:${bg};${pct > .55 ? 'color:#fff' : ''}" title="${esc(un.en)}"><b>${un.n}</b>${w}/20 so'z<br>${b != null ? b + '/15 ball' : '— mashq'}${e.n ? `<br><small>${e.n} urin.${e.s ? ` · 👁${e.s}` : ''}</small>` : ''}</div>`; }).join('')}</div>`).join('')}
     <div class="row" style="margin-top:10px"><button class="btn sm no" data-del="${esc(u.uid)}">🗑️ Ro'yxatdan o'chirish</button></div></div>`;
   m.hidden = false;
 }
@@ -536,7 +904,7 @@ function adminProgress() {
   const rows = ALL[lv].units.map(un => {
     let w = 0, x = 0, done = 0, started = 0;
     for (const s of list) {
-      const lw = ALL[lv].units[un.n - 1].words.filter((_, i) => s.learned && s.learned[key(un.n, i, lv)]).length, b = s.best && s.best[bkey(un.n, lv)];
+      const lw = ALL[lv].units[un.n - 1].words.filter((_, i) => s.learned && s.learned[key(un.n, i, lv)]).length, b = s.ex && s.ex[bkey(un.n, lv)] && s.ex[bkey(un.n, lv)].b;
       w += lw; x += b || 0; if (b != null) done++; if (lw || b != null) started++;
     }
     return { un, w: Math.round(w / n / 20 * 100), x: Math.round(x / n / 15 * 100), done, started };
@@ -562,10 +930,10 @@ function adminActivity() {
 function downloadCSV() {
   const list = students();
   const head = ['Familiya', 'Ism', 'Email', "Ro'yxatdan o'tgan", 'Oxirgi kirish', 'Kirishlar soni',
-    'Beginner %', 'Beginner so\'zlar', 'Elementary %', 'Elementary so\'zlar', 'Pre-Int %', 'Pre-Int so\'zlar', 'Umumiy %'];
+    'Beginner %', 'Beginner so\'zlar', 'Elementary %', 'Elementary so\'zlar', 'Pre-Int %', 'Pre-Int so\'zlar', 'Intermediate %', 'Intermediate so\'zlar', 'Umumiy %', 'Mashq urinishlari', 'Javob ko\'rgan', 'XP', 'Streak'];
   const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const lines = [head.map(cell).join(';')].concat(list.map(u => [u.lastName, u.firstName, u.email, fmtDate(u.createdAt), fmtTime(u.lastLogin), u.loginCount || 0,
-    u.s.b.pct, u.s.b.w, u.s.e.pct, u.s.e.w, u.s.p.pct, u.s.p.w, u.s.all.pct].map(cell).join(';')));
+    u.s.b.pct, u.s.b.w, u.s.e.pct, u.s.e.w, u.s.p.pct, u.s.p.w, u.s.i.pct, u.s.i.w, u.s.all.pct, u.s.all.n, u.s.all.s, u.g.xp, streakOf(u.g)].map(cell).join(';')));
   const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
   a.download = 'oquvchilar-' + new Date().toISOString().slice(0, 10) + '.csv';
@@ -586,6 +954,7 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('button,a,tr[data-student]'); if (!t) return;
   const d = t.dataset;
   if (d.student) { studentDetail(d.student); return; }
+  if (gameClick(d, t)) return;
   if (d.lang) { setLang(d.lang); $('.menu')?.remove(); render(); if (!$('#modal').hidden) openSettings(); return; }
   if (d.auth) { authMode = d.auth; authMsg = null; render(); return; }
   if (d.say) { speak(d.say); return; }
@@ -613,7 +982,7 @@ document.addEventListener('click', async e => {
     case 'shuffle': view.order = [...Array(20).keys()].sort(() => Math.random() - .5); view.card = 0; view.flip = false; render(); break;
     case 'check': check(false); break;
     case 'show': check(true); break;
-    case 'reset': render(); break;
+    case 'reset': view.v = null; render(); break;
     case 'reload': admin.users = null; render(); break;
     case 'csv': downloadCSV(); break;
     case 'reset-demo': backend.resetDemo(); $('#modal').hidden = true; toast('Demo tozalandi'); break;
@@ -621,6 +990,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { $('#modal').hidden = true; $('.menu')?.remove(); }
+  if (gameKey(e)) return;
   if (view.page !== 'unit' || view.tab !== 'cards' || e.target.matches('input,select') || !$('#modal').hidden) return;
   if (e.key === 'ArrowRight') { view.card = (view.card + 1) % 20; view.flip = false; render(); }
   else if (e.key === 'ArrowLeft') { view.card = (view.card + 19) % 20; view.flip = false; render(); }
@@ -634,7 +1004,7 @@ document.addEventListener('keydown', e => {
   document.title = CFG.title || 'English Vocabulary';
   backend.onAuth(async u => {
     if (registering) return;
-    if (!u) { me = null; P = { learned: {}, best: {} }; admin.users = null; render(); return; }
+    if (!u) { me = null; P = { learned: {}, ex: {}, g: fixG() }; admin.users = null; render(); return; }
     await startSession(u.uid, u.email);
   });
   render();
