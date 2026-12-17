@@ -152,7 +152,7 @@ table.w{width:100%;border-collapse:separate;border-spacing:0;background:var(--pa
 .auth-art h1{margin:0;font-size:clamp(32px,5vw,52px);line-height:1.05;font-weight:900;text-wrap:balance}
 .auth-art p{margin:0;font-weight:700;font-size:18px;opacity:.95;max-width:30em}
 .stickers{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
-.stickers span{background:#fff;color:var(--ink);border-radius:16px;padding:10px 14px;font-weight:900;box-shadow:0 4px 0 var(--ord);font-size:18px}
+.stickers span{background:#fff;color:#2a1b12;border-radius:16px;padding:10px 14px;font-weight:900;box-shadow:0 4px 0 var(--ord);font-size:18px}
 .stickers span:nth-child(odd){transform:rotate(-3deg)}.stickers span:nth-child(even){transform:rotate(2deg)}
 .auth-form{display:flex;align-items:center;justify-content:center;padding:28px max(5vw,16px)}
 .form{width:min(420px,100%);display:grid;gap:14px}
