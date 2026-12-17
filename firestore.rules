@@ -24,5 +24,21 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
       allow read, delete: if isAdmin();
     }
+
+    // Ro'yxatdan o'tganlar ro'yxati: accounts/{email} — kirish sahifasi «ro'yxatdan o'tmagansiz» deyishi uchun.
+    // Faqat bittalab tekshirish mumkin (ro'yxatini hech kim ko'ra olmaydi, admindan boshqa).
+    match /accounts/{id} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() || (signedIn() && request.auth.token.email == id);
+      allow delete: if isAdmin();
+    }
+
+    // Haftalik reyting: board/{uid} — hamma o'quvchilar ko'radi, har kim faqat o'zinikini yozadi
+    match /board/{uid} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && request.auth.uid == uid;
+      allow delete: if isAdmin() || (signedIn() && request.auth.uid == uid);
+    }
   }
 }
