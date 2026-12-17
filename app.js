@@ -216,7 +216,8 @@ function appbar(left, right = '') {
 let installEvt = null;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const canInstall = () => !isStandalone() && (!!installEvt || isIOS());
+const isAndroid = () => /android/i.test(navigator.userAgent);
+const canInstall = () => !isStandalone() && (!!installEvt || isIOS() || isAndroid());
 const installHidden = () => { try { return +localStorage.getItem('evb-noinstall') > Date.now(); } catch (e) { return false; } };
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (backend) render(); });
 addEventListener('appinstalled', () => { installEvt = null; toast(T("✅ Ilova o'rnatildi! Endi uni telefon ekranidan oching.", '✅ Приложение установлено! Открывайте его с экрана телефона.')); if (backend) render(); });
@@ -237,6 +238,13 @@ async function doInstall() {
       <li>${T('Pastdagi <b>«Ulashish»</b> tugmasini bosing', 'Нажмите кнопку <b>«Поделиться»</b> внизу')} <span class="ios-share">⬆︎</span></li>
       <li>${T("Ro'yxatdan <b>«На экран „Домой“»</b> yoki <b>«Add to Home Screen»</b> ni tanlang.", 'Выберите <b>«На экран „Домой“»</b> (Add to Home Screen).')}</li>
       <li>${T('<b>«Добавить» / «Add»</b> ni bosing — ekraningizda 📘 belgisi paydo bo\'ladi.', 'Нажмите <b>«Добавить»</b> — на экране появится значок 📘.')}</li></ol>`
+    : isAndroid() ? `<p class="hint">${T("Bu brauzer (masalan, Telegram ichidagi) ilovani o'rnata olmaydi. Saytni <b>Chrome</b>'da oching:", 'Этот браузер (например, внутри Telegram) не умеет устанавливать приложения. Откройте сайт в <b>Chrome</b>:')}</p>
+      <ol class="isteps">
+      <li>${T("Yuqori o'ng burchakdagi <b>⋮</b> tugmasini bosing.", 'Нажмите <b>⋮</b> в правом верхнем углу.')}</li>
+      <li>${T("<b>«Открыть в Chrome»</b> yoki <b>«Открыть в браузере»</b> ni tanlang.", 'Выберите <b>«Открыть в Chrome»</b> или <b>«Открыть в браузере»</b>.')}</li>
+      <li>${T("Chrome'da sayt ochilgach, <b>«📱 O'rnatish»</b> tugmasini bosing. Chiqmasa: <b>⋮ → «Установить приложение»</b> yoki <b>«Добавить на гл. экран»</b>.", 'В Chrome нажмите <b>«📱 Установить»</b>. Если кнопки нет: <b>⋮ → «Установить приложение»</b> или <b>«Добавить на гл. экран»</b>.')}</li></ol>
+      <p class="hint">${T("Yoki havolani nusxalab, Chrome'ga qo'ying:", 'Или скопируйте ссылку и вставьте в Chrome:')}</p>
+      <button class="btn or" data-act="copylink">📋 ${T('Havolani nusxalash', 'Скопировать ссылку')}</button>`
     : `<p>${T("Brauzer menyusini (⋮) oching va <b>«Ilovani o'rnatish»</b> yoki <b>«Bosh ekranga qo'shish»</b> ni tanlang. Chrome yoki Edge'da ishlaydi.", 'Откройте меню браузера (⋮) и выберите <b>«Установить приложение»</b> или <b>«Добавить на главный экран»</b>. Работает в Chrome и Edge.')}</p>`}
     </div>`;
   m.hidden = false;
@@ -1137,6 +1145,11 @@ document.addEventListener('click', async e => {
     case 'menu': toggleMenu(t); break;
     case 'settings': $('.menu')?.remove(); openSettings(); break;
     case 'install': doInstall(); break;
+    case 'copylink': {
+      const url = location.origin + location.pathname;
+      try { await navigator.clipboard.writeText(url); toast(T('✅ Havola nusxalandi. Endi Chrome\'ni ochib, manzil qatoriga qo\'ying.', '✅ Ссылка скопирована. Откройте Chrome и вставьте в адресную строку.')); }
+      catch (x) { prompt(T('Havolani nusxalang:', 'Скопируйте ссылку:'), url); }
+      break; }
     case 'noinstall': try { localStorage.setItem('evb-noinstall', Date.now() + 14 * 864e5); } catch (x) {} render(); break;
     case 'chpass': {
       $('.menu')?.remove(); const m = $('#modal');
