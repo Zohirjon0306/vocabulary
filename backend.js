@@ -24,17 +24,32 @@ async function firebaseBackend(cfg) {
   return {
     demo: false,
     onAuth(cb) { A.onAuthStateChanged(auth, u => cb(u ? { uid: u.uid, email: (u.email || '').toLowerCase() } : null)); },
-    async register({ firstName, lastName, email }) {
-      const cred = await A.createUserWithEmailAndPassword(auth, email, randomPassword());
+    // The student chooses the password on the site and stays signed in.
+    // login = a real email, or phone digits turned into "998901234567@tel.vocabulary.app".
+    async register({ firstName, lastName, login, password, phone }) {
+      const cred = await A.createUserWithEmailAndPassword(auth, login, password);
       await F.setDoc(userDoc(cred.user.uid), {
-        firstName, lastName, email: cred.user.email, createdAt: F.serverTimestamp(),
+        firstName, lastName, email: cred.user.email, ...(phone ? { phone } : {}), createdAt: F.serverTimestamp(),
         lastLogin: null, loginCount: 0, learned: {}, ex: {}
       });
-      await A.sendPasswordResetEmail(auth, email);
-      await A.signOut(auth);
-      return { emailSent: true };
+      try { await F.setDoc(F.doc(db, 'accounts', cred.user.email), { at: F.serverTimestamp() }); } catch (e) {}
+      return { uid: cred.user.uid, email: cred.user.email };
     },
     login: (email, pass) => A.signInWithEmailAndPassword(auth, email, pass),
+    // accounts/{login} lets the login page say "you are not registered" (only single lookups, no listing)
+    async accountExists(login) { const s = await F.getDoc(F.doc(db, 'accounts', login)); return s.exists(); },
+    async markAccount(login) { await F.setDoc(F.doc(db, 'accounts', login), { at: F.serverTimestamp() }); },
+    async backfillAccounts(users) {
+      const have = new Set((await F.getDocs(F.collection(db, 'accounts'))).docs.map(d => d.id));
+      let n = 0;
+      for (const u of users) { const e = (u.email || '').toLowerCase(); if (e && !have.has(e)) { await F.setDoc(F.doc(db, 'accounts', e), { at: F.serverTimestamp() }); n++; } }
+      return n;
+    },
+    async changePassword(oldPass, newPass) {
+      const u = auth.currentUser;
+      await A.reauthenticateWithCredential(u, A.EmailAuthProvider.credential(u.email, oldPass));
+      await A.updatePassword(u, newPass);
+    },
     async resetPassword(email) { await A.sendPasswordResetEmail(auth, email); return { emailSent: true }; },
     logout: () => A.signOut(auth),
     async getProfile(uid) { const s = await F.getDoc(userDoc(uid)); return s.exists() ? plain(s.id, s.data()) : null; },
@@ -60,7 +75,11 @@ async function firebaseBackend(cfg) {
       const s = await F.getDocs(q);
       return s.docs.map(d => ({ id: d.id, ...d.data(), at: toMs(d.data().at) }));
     },
-    async deleteUser(uid) { await F.deleteDoc(userDoc(uid)); try { await F.deleteDoc(F.doc(db, 'board', uid)); } catch (e) {} }
+    async deleteUser(uid, email) {
+      await F.deleteDoc(userDoc(uid));
+      try { await F.deleteDoc(F.doc(db, 'board', uid)); } catch (e) {}
+      try { if (email) await F.deleteDoc(F.doc(db, 'accounts', email.toLowerCase())); } catch (e) {}
+    }
   };
 }
 
@@ -81,12 +100,22 @@ function demoBackend(cfg, ALL) {
   return {
     demo: true,
     onAuth(cb) { listener = cb; setTimeout(() => cb(current), 0); },
-    async register({ firstName, lastName, email }) {
-      if (byEmail(email)) throw err('auth/email-already-in-use');
-      const uid = 'u' + now().toString(36) + Math.random().toString(36).slice(2, 6), password = pin();
-      D.users[uid] = { uid, firstName, lastName, email, password, createdAt: now(), lastLogin: null, loginCount: 0, learned: {}, ex: {} };
-      persist();
-      return { emailSent: false, demoPassword: password };
+    async register({ firstName, lastName, login, password, phone }) {
+      if (byEmail(login)) throw err('auth/email-already-in-use');
+      if (!password || password.length < 6) throw err('auth/weak-password');
+      const uid = 'u' + now().toString(36) + Math.random().toString(36).slice(2, 6);
+      D.users[uid] = { uid, firstName, lastName, email: login, ...(phone ? { phone } : {}), password, createdAt: now(), lastLogin: null, loginCount: 0, learned: {}, ex: {} };
+      persist(); current = { uid, email: login }; emit();
+      return { uid, email: login };
+    },
+    async accountExists(login) { return !!byEmail(login); },
+    async markAccount() {},
+    async backfillAccounts() { return 0; },
+    async changePassword(oldPass, newPass) {
+      const u = D.users[current && current.uid];
+      if (!u || u.password !== oldPass) throw err('auth/invalid-credential');
+      if (newPass.length < 6) throw err('auth/weak-password');
+      u.password = newPass; persist();
     },
     async login(email, pass) {
       const u = byEmail(email);
