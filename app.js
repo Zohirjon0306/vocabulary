@@ -177,6 +177,7 @@ function route() {
   const m = h.match(/^#(?:([epi])-)?unit-(\d+)$/), lm = h.match(/^#level-([bepi])$/), am = h.match(/^#admin(?:-(progress|activity))?$/);
   if (h === '#game') { if (view.page !== 'play') view.page = 'game'; }
   else if (h === '#board') { view.page = 'board'; board = null; }
+  else if (h === '#me') { view.page = 'me'; }
   else if (am) { view.page = 'admin'; admin.tab = am[1] || 'students'; }
   else if (m) {
     const lv = m[1] || 'b', n = Math.min(UNITS(lv), Math.max(1, +m[2]));
@@ -195,10 +196,11 @@ function render() {
   if (!me.profile) { app.innerHTML = profilePage(); return; }
   if (view.page === 'admin') {
     if (!isAdmin()) { location.hash = ''; return; }
-    app.innerHTML = adminPage(); if (!admin.users && !admin.loading) loadAdmin(); return;
+    app.innerHTML = shell(adminPage()); if (!admin.users && !admin.loading) loadAdmin(); return;
   }
   if (view.page !== 'play') { clearInterval(startPlay.timer); G = null; }
-  app.innerHTML = view.page === 'unit' ? unitPage() : view.page === 'game' ? gamePage() : view.page === 'board' ? boardPage() : view.page === 'play' ? playPage() : homePage();
+  if (view.page === 'play') { app.innerHTML = playPage(); return; }
+  app.innerHTML = shell(view.page === 'unit' ? unitPage() : view.page === 'game' ? gamePage() : view.page === 'board' ? boardPage() : view.page === 'me' ? mePage() : homePage());
   const q = $('#q'); if (q) q.addEventListener('input', () => { $('#res').innerHTML = search(q.value); });
 }
 
@@ -207,9 +209,81 @@ function appbar(left, right = '') {
   const initials = me && me.profile ? (me.profile.firstName[0] || '') + (me.profile.lastName[0] || '') : '?';
   return `<div class="appbar"><div class="wrap">${left}${right}
     ${langBtn('ib')}
-    <button class="ib" data-act="settings" aria-label="${T('Sozlamalar', 'Настройки')}">⚙️</button>
-    <button class="ib" data-act="menu" aria-label="${T('Menyu', 'Меню')}" aria-expanded="false">${esc(initials.toUpperCase())} ▾</button>
   </div></div>${demoBar()}`;
+}
+
+// ----- navigation: left sidebar (computer) + bottom tab bar (phone) -----
+function navActive() {
+  const p = view.page;
+  return p === 'unit' || p === 'home' ? 'home' : p === 'admin' ? 'admin-' + admin.tab : p;
+}
+function sideNav() {
+  const a = navActive(), due = dueWords().length, s = stats(P.learned, P.ex), g = P.g, t = todayXP(g);
+  const on = k => a === k ? ' on' : '';
+  const badge = due ? `<em>${due > 99 ? '99+' : due}</em>` : '';
+  return `<nav class="side" aria-label="${T('Menyu', 'Меню')}">
+    <a class="sbrand" href="#level-${LV}">📘 <span>${esc(CFG.title || 'English Vocabulary')}</span></a>
+    <a class="si${on('home')}" href="#level-${LV}"><i>🏠</i>${T('Unitlar', 'Юниты')}</a>
+    <a class="si${on('game')}" href="#game"><i>🎮</i>${T("O'yin", 'Игра')}</a>
+    <button class="si" data-gact="review"><i>🔁</i>${T('Takrorlash', 'Повторение')}${badge}</button>
+    <button class="si" data-gact="speed"><i>⏱️</i>${T("Tezlik o'yini", 'Игра на скорость')}</button>
+    <a class="si${on('board')}" href="#board"><i>🏆</i>${T('Reyting', 'Рейтинг')}</a>
+    <a class="si${on('me')}" href="#me"><i>📊</i>${T('Mening natijalarim', 'Мои результаты')}</a>
+    <div class="sh">${T('Darajalar', 'Уровни')}</div>
+    ${LEVELS.map(([c, n]) => `<button class="si lv${LV === c && a === 'home' ? ' on' : ''}" data-level="${c}"><i class="dot${LV === c ? ' cur' : ''}"></i>${n}<small>${s[c].pct}%</small></button>`).join('')}
+    ${isAdmin() ? `<div class="sh">Admin</div>
+      <a class="si${on('admin-students')}" href="#admin"><i>👥</i>O'quvchilar</a>
+      <a class="si${on('admin-progress')}" href="#admin-progress"><i>📈</i>Progress</a>
+      <a class="si${on('admin-activity')}" href="#admin-activity"><i>🕒</i>Faollik</a>` : ''}
+    <div class="sh"></div>
+    <button class="si" data-act="settings"><i>⚙️</i>${T('Sozlamalar', 'Настройки')}</button>
+    <button class="si" data-act="chpass"><i>🔑</i>${T("Parolni o'zgartirish", 'Сменить пароль')}</button>
+    <button class="si" data-act="logout"><i>🚪</i>${T('Chiqish', 'Выйти')}</button>
+    <a class="scard" href="#me"><b>${esc(me.profile.firstName)} ${esc(me.profile.lastName)}</b>
+      <span>🔥 ${streakOf(g)} ${T('kun', 'дн.')} · ⚡ ${t}/${GOAL} XP</span>
+      <span class="bar"><i style="width:${Math.min(100, t / GOAL * 100)}%"></i></span></a>
+  </nav>`;
+}
+function tabBar() {
+  const a = navActive(), due = dueWords().length;
+  const it = (k, href, ic, l) => `<a class="tb${a === k || (k === 'me' && a.startsWith('admin')) ? ' on' : ''}" href="${href}"><i>${ic}</i><span>${l}</span></a>`;
+  return `<nav class="tabbar" aria-label="${T('Menyu', 'Меню')}">
+    ${it('home', '#level-' + LV, '🏠', T('Unitlar', 'Юниты'))}${it('game', '#game', '🎮', T("O'yin", 'Игра'))}
+    <button class="tb" data-gact="review"><i>🔁${due ? `<em>${due > 99 ? '99+' : due}</em>` : ''}</i><span>${T('Takrorlash', 'Повтор')}</span></button>
+    ${it('board', '#board', '🏆', T('Reyting', 'Рейтинг'))}${it('me', '#me', '👤', T('Profil', 'Профиль'))}</nav>`;
+}
+const shell = html => `<div class="shell">${sideNav()}<div class="main">${html}</div></div>${tabBar()}`;
+
+// ----- "My results" page (also the Profile tab on phones) -----
+function mePage() {
+  const s = stats(P.learned, P.ex), g = P.g;
+  const worst = Object.entries(g.rv || {}).sort((x, y) => x[1][0] - y[1][0] || x[1][1] - y[1][1]).slice(0, 12).map(([k]) => {
+    const p = parseKey(k), u = ALL[p.lv] && ALL[p.lv].units[p.n - 1], w = u && u.words[p.i]; return w && { w, lv: p.lv, n: p.n }; }).filter(Boolean);
+  return `${appbar(`<span class="crumb">📊 ${T('Mening natijalarim', 'Мои результаты')}</span>`)}
+  <main class="wrap game" style="max-width:900px">
+    <div class="mehead"><span class="ava">${esc(((me.profile.firstName[0] || '') + (me.profile.lastName[0] || '')).toUpperCase())}</span>
+      <div><h2>${esc(me.profile.firstName)} ${esc(me.profile.lastName)}</h2><p class="hint">${esc(shownLogin(me.email))}${me.profile.createdAt ? ' · ' + T("ro'yxatdan o'tgan: ", 'регистрация: ') + fmtDate(me.profile.createdAt) : ''}</p></div></div>
+    <div class="cards">
+      <div class="stat"><b>🔥 ${streakOf(g)}</b><span>${T('kun ketma-ket', 'дней подряд')}</span></div>
+      <div class="stat"><b>💎 ${g.xp}</b><span>${T('jami XP', 'всего XP')} · ${T('bu hafta', 'за неделю')} ${weekXP(g)}</span></div>
+      <div class="stat"><b>🎮 ${g.ls || 0}</b><span>${T("o'tilgan o'yin darsi", 'пройдено уроков')}</span></div>
+      <div class="stat"><b>⏱️ ${g.sp || 0}</b><span>${T('tezlik rekordi', 'рекорд скорости')}</span></div></div>
+    <h3>${T("Darajalar bo'yicha", 'По уровням')}</h3>
+    <div class="lvcards">${LEVELS.map(([c, n]) => {
+      const st = ALL[c].units.filter(u => crowns(u.n, c)).length;
+      return `<button class="lvcard" data-level="${c}"><b>${n}</b><span class="big">${s[c].pct}%</span>
+        <span class="bar"><i style="width:${s[c].pct}%"></i></span>
+        <small>📖 ${s[c].w}/${WORDS(c)} ${T("so'z", 'слов')} · ✏️ ${s[c].x}/${POINTS(c)} ${T('ball', 'баллов')} · ⭐ ${st}/${UNITS(c)} ${T('dars', 'уроков')}</small></button>`; }).join('')}</div>
+    <h3>${T("Ko'p xato qilingan so'zlar", 'Слова с ошибками')}</h3>
+    ${worst.length ? `<div class="wlist">${worst.map(x => `<div class="wrow"><button class="say" data-say="${esc(base(x.w.en))}">🔊</button><b>${esc(x.w.en)}</b><span>${esc(tr(x.w))}</span><small>${esc(ALL[x.lv].name)} · Unit ${x.n}</small></div>`).join('')}</div>
+      <button class="btn or" data-gact="review" style="margin-top:12px">🔁 ${T('Takrorlashni boshlash', 'Начать повторение')}</button>`
+      : `<p class="hint">${T("Hozircha xato qilingan so'zlar yo'q. 🎉 O'yindagi xatolar shu yerda ko'rinadi.", 'Пока нет слов с ошибками. 🎉 Ошибки из игры появятся здесь.')}</p>`}
+    <div class="meacts">
+      <button class="btn" data-act="settings">⚙️ ${T('Sozlamalar', 'Настройки')}</button>
+      <button class="btn" data-act="chpass">🔑 ${T("Parolni o'zgartirish", 'Сменить пароль')}</button>
+      ${isAdmin() ? `<a class="btn" href="#admin">🛠️ Admin panel</a>` : ''}
+      <button class="btn" data-act="logout">🚪 ${T('Chiqish', 'Выйти')}</button></div>
+  </main>`;
 }
 
 // ----- auth pages -----
