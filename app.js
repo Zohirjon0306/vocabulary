@@ -213,6 +213,20 @@ function appbar(left, right = '') {
 }
 
 // ----- auth pages -----
+// A student signs in with an email OR a phone number. A phone number becomes a hidden login "998901234567@tel.vocabulary.app".
+const TEL = '@tel.vocabulary.app';
+const isTel = e => (e || '').endsWith(TEL);
+const phoneDigits = s => { let d = (s || '').replace(/\D/g, ''); if (d.length === 9) d = '998' + d; return /^\d{11,15}$/.test(d) ? d : null; };
+const fmtPhone = d => d.length === 12 && d.startsWith('998') ? `+998 ${d.slice(3, 5)} ${d.slice(5, 8)} ${d.slice(8, 10)} ${d.slice(10)}` : '+' + d;
+const shownLogin = e => isTel(e) ? fmtPhone(e.slice(0, -TEL.length)) : (e || '');   // what to display instead of the hidden login
+function parseLogin(v) {
+  v = (v || '').trim();
+  if (v.includes('@')) { const e = v.toLowerCase(); return emailOk(e) ? { login: e } : null; }
+  const d = phoneDigits(v); return d ? { login: d + TEL, phone: '+' + d } : null;
+}
+const loginField = () => `<label>${T('Email yoki telefon raqam', 'Email или номер телефона')}<input name="login" autocomplete="username" required
+  placeholder="+998 90 123 45 67 ${T('yoki', 'или')} ism@gmail.com"></label>`;
+const showPass = () => `<label class="chk"><input type="checkbox" data-act="showpass"> ${T("Parolni ko'rsatish", 'Показать пароль')}</label>`;
 function authPage() {
   const msg = authMsg ? `<div class="msg ${authMsg.ok ? 'ok' : 'err'}">${authMsg.html}</div>` : '';
   const langSw = `<div class="switch" role="tablist" aria-label="Til / Язык">
@@ -226,18 +240,23 @@ function authPage() {
       ${langSw}<h2>${T("Ro'yxatdan o'tish", 'Регистрация')}</h2>${tabs}${msg}
       <div class="two"><label>${T('Ism', 'Имя')}<input name="first" autocomplete="given-name" required maxlength="40"></label>
       <label>${T('Familiya', 'Фамилия')}<input name="last" autocomplete="family-name" required maxlength="40"></label></div>
-      <label>Email<input name="email" type="email" autocomplete="email" inputmode="email" required></label>
+      ${loginField()}
+      <label>${T('Parol o\'ylab toping', 'Придумайте пароль')}<input name="pass" type="password" autocomplete="new-password" required minlength="6" placeholder="${T('kamida 6 ta belgi', 'минимум 6 символов')}"></label>
+      <label>${T('Parolni takrorlang', 'Повторите пароль')}<input name="pass2" type="password" autocomplete="new-password" required minlength="6"></label>
+      ${showPass()}
       <button class="btn or" type="submit">${T("Ro'yxatdan o'tish", 'Зарегистрироваться')}</button>
-      <p class="hint">${T("Emailingizga parol o'rnatish havolasi keladi. Xat kelmasa, «Spam» papkasini tekshiring.", 'На почту придёт ссылка для создания пароля. Если письма нет, проверьте папку «Спам».')}</p></form>`;
+      <p class="hint">${T("Parolni eslab qoling yoki yozib qo'ying. Ro'yxatdan o'tgach, darhol saytga kirasiz.", 'Запомните или запишите пароль. После регистрации вы сразу войдёте на сайт.')}</p></form>`;
   else if (authMode === 'forgot') form = `<form class="form" id="f-forgot" novalidate>
       ${langSw}<h2>${T('Parolni tiklash', 'Восстановление пароля')}</h2>${msg}
       <label>Email<input name="email" type="email" autocomplete="email" inputmode="email" required></label>
+      <p class="hint">${T("Telefon raqam bilan ro'yxatdan o'tgan bo'lsangiz, parolni tiklash uchun o'qituvchingizga murojaat qiling.", 'Если вы регистрировались по номеру телефона, для восстановления пароля обратитесь к учителю.')}</p>
       <button class="btn or" type="submit">${T('Havolani yuborish', 'Отправить ссылку')}</button>
       <button class="link" type="button" data-auth="login">${T('← Kirishga qaytish', '← Назад ко входу')}</button></form>`;
   else form = `<form class="form" id="f-login" novalidate>
       ${langSw}<h2>${T('Kirish', 'Вход')}</h2>${tabs}${msg}
-      <label>Email<input name="email" type="email" autocomplete="email" inputmode="email" required></label>
+      ${loginField()}
       <label>${T('Parol', 'Пароль')}<input name="pass" type="password" autocomplete="current-password" required></label>
+      ${showPass()}
       <button class="btn or" type="submit">${T('Kirish', 'Войти')}</button>
       <button class="link" type="button" data-auth="forgot">${T('Parolni unutdingizmi?', 'Забыли пароль?')}</button>
       ${backend.demo ? `<p class="hint">Demo: admin — <b>${esc(ADMINS[0] || 'admin@demo.uz')}</b> / <b>admin123</b>; ${T("o'quvchi", 'ученик')} — <b>aziz.karimov@mail.uz</b> / <b>demo123</b></p>` : ''}</form>`;
@@ -249,16 +268,21 @@ function authPage() {
 }
 function profilePage() {
   return `${demoBar()}<div class="auth-form" style="min-height:100dvh"><form class="form" id="f-profile">
-    <h2>${T('Ism-familiyangizni kiriting', 'Введите имя и фамилию')}</h2><p class="hint">${esc(me.email)}</p>
+    <h2>${T('Ism-familiyangizni kiriting', 'Введите имя и фамилию')}</h2><p class="hint">${esc(shownLogin(me.email))}</p>
     <div class="two"><label>${T('Ism', 'Имя')}<input name="first" required maxlength="40"></label><label>${T('Familiya', 'Фамилия')}<input name="last" required maxlength="40"></label></div>
     <button class="btn or">${T('Saqlash', 'Сохранить')}</button><button class="link" type="button" data-act="logout">${T('Chiqish', 'Выйти')}</button></form></div>`;
 }
 const AUTH_ERR = {
-  'auth/email-already-in-use': ["Bu email allaqachon ro'yxatdan o'tgan. «Kirish» yoki «Parolni unutdingizmi?» dan foydalaning.", 'Этот email уже зарегистрирован. Используйте «Вход» или «Забыли пароль?».'],
+  'auth/email-already-in-use': ["Bu email yoki telefon raqam allaqachon ro'yxatdan o'tgan. «Kirish» bo'limidan kiring.", 'Этот email или номер уже зарегистрирован. Войдите через «Вход».'],
+  'auth/weak-password': ["Parol juda qisqa — kamida 6 ta belgi bo'lsin.", 'Слишком короткий пароль — минимум 6 символов.'],
+  'not-registered': ["Siz hali ro'yxatdan o'tmagansiz. Avval «Ro'yxatdan o'tish» bo'limida ro'yxatdan o'ting.", 'Вы ещё не зарегистрированы. Сначала пройдите регистрацию во вкладке «Регистрация».'],
+  'wrong-pass': ["Parol noto'g'ri. Qayta urinib ko'ring yoki «Parolni unutdingizmi?» ni bosing.", 'Неверный пароль. Попробуйте ещё раз или нажмите «Забыли пароль?».'],
+  'bad-login': ["Email yoki telefon raqamni to'g'ri yozing. Masalan: +998 90 123 45 67", 'Введите email или номер телефона правильно. Например: +998 90 123 45 67'],
   'auth/invalid-email': ["Email noto'g'ri yozilgan.", 'Email написан неверно.'],
-  'auth/invalid-credential': ["Email yoki parol noto'g'ri.", 'Неверный email или пароль.'],
-  'auth/wrong-password': ["Email yoki parol noto'g'ri.", 'Неверный email или пароль.'],
-  'auth/user-not-found': ["Email yoki parol noto'g'ri.", 'Неверный email или пароль.'],
+  'auth/invalid-credential': ["Login yoki parol noto'g'ri.", 'Неверный логин или пароль.'],
+  'auth/invalid-login-credentials': ["Login yoki parol noto'g'ri.", 'Неверный логин или пароль.'],
+  'auth/wrong-password': ["Parol noto'g'ri.", 'Неверный пароль.'],
+  'auth/user-not-found': ["Siz hali ro'yxatdan o'tmagansiz. Avval «Ro'yxatdan o'tish» bo'limida ro'yxatdan o'ting.", 'Вы ещё не зарегистрированы. Сначала пройдите регистрацию во вкладке «Регистрация».'],
   'auth/too-many-requests': ["Juda ko'p urinish. Birozdan keyin qayta urinib ko'ring.", 'Слишком много попыток. Попробуйте чуть позже.'],
   'auth/network-request-failed': ["Internet aloqasi yo'q.", 'Нет подключения к интернету.'],
   'permission-denied': ["Ruxsat yo'q. firestore.rules sozlamalarini tekshiring.", 'Нет доступа. Проверьте настройки firestore.rules.']
@@ -271,23 +295,29 @@ async function onSubmit(form) {
   const btn = form.querySelector('[type=submit],button.or'); if (btn) btn.disabled = true;
   try {
     if (form.id === 'f-register') {
-      const firstName = (f.first || '').trim(), lastName = (f.last || '').trim(), email = (f.email || '').trim().toLowerCase();
+      const firstName = (f.first || '').trim(), lastName = (f.last || '').trim(), L = parseLogin(f.login);
       if (!firstName || !lastName) throw { code: 'x', message: T('Ism va familiyani kiriting.', 'Введите имя и фамилию.') };
-      if (!emailOk(email)) throw { code: 'auth/invalid-email' };
+      if (!L) throw { code: 'bad-login' };
+      if ((f.pass || '').length < 6) throw { code: 'auth/weak-password' };
+      if (f.pass !== f.pass2) throw { code: 'x', message: T("Parollar bir xil emas. Ikkalasini ham bir xil yozing.", 'Пароли не совпадают. Введите одинаковый пароль дважды.') };
       registering = true;
-      const r = await backend.register({ firstName, lastName, email });
-      registering = false;
-      authMode = 'login';
-      authMsg = { ok: true, html: r.emailSent
-        ? T(`✅ Ro'yxatdan o'tdingiz! <b>${esc(email)}</b> manziliga parol o'rnatish havolasi yuborildi. Havolani ochib parol o'ylab toping, keyin shu yerda kiring.`,
-            `✅ Вы зарегистрированы! На <b>${esc(email)}</b> отправлена ссылка для создания пароля. Откройте её, придумайте пароль и войдите здесь.`)
-        : T(`✅ Ro'yxatdan o'tdingiz! (Demo: haqiqiy saytda parol havolasi emailga keladi.) Parolingiz: <b>${esc(r.demoPassword)}</b>`,
-            `✅ Вы зарегистрированы! (Демо: на настоящем сайте ссылка придёт на почту.) Ваш пароль: <b>${esc(r.demoPassword)}</b>`) };
+      const r = await backend.register({ firstName, lastName, login: L.login, password: f.pass, phone: L.phone });
+      registering = false; authMsg = null;
+      try { sessionStorage.removeItem('evb-login'); } catch (e) {}
+      await startSession(r.uid, r.email);           // straight into the app
+      toast(T(`🎉 Xush kelibsiz, ${firstName}!`, `🎉 Добро пожаловать, ${firstName}!`));
+      return;
     } else if (form.id === 'f-login') {
-      const email = (f.email || '').trim().toLowerCase();
-      if (!emailOk(email) || !f.pass) throw { code: 'auth/invalid-credential' };
+      const L = parseLogin(f.login);
+      if (!L) throw { code: 'bad-login' };
+      if (!f.pass) throw { code: 'wrong-pass' };
       authMsg = null;
-      await backend.login(email, f.pass);
+      try { await backend.login(L.login, f.pass); }
+      catch (e) {
+        if (!['auth/invalid-credential', 'auth/invalid-login-credentials', 'auth/user-not-found', 'auth/wrong-password'].includes(e && e.code)) throw e;
+        let known = null; try { known = await backend.accountExists(L.login); } catch (x) {}
+        throw { code: e.code === 'auth/user-not-found' || known === false ? 'not-registered' : known ? 'wrong-pass' : e.code, login: true };
+      }
       return;
     } else if (form.id === 'f-forgot') {
       const email = (f.email || '').trim().toLowerCase();
@@ -296,6 +326,12 @@ async function onSubmit(form) {
       authMsg = { ok: true, html: r.emailSent
         ? T("✅ Agar bu email ro'yxatdan o'tgan bo'lsa, unga yangi parol o'rnatish havolasi yuborildi.", '✅ Если этот email зарегистрирован, на него отправлена ссылка для нового пароля.')
         : (r.demoPassword ? `✅ Demo: ${T('yangi parolingiz', 'ваш новый пароль')} <b>${esc(r.demoPassword)}</b>` : T('Bu email topilmadi (demo).', 'Email не найден (демо).')) };
+    } else if (form.id === 'f-chpass') {
+      if ((f.new1 || '').length < 6) throw { code: 'auth/weak-password' };
+      if (f.new1 !== f.new2) throw { code: 'x', message: T('Yangi parollar bir xil emas.', 'Новые пароли не совпадают.') };
+      try { await backend.changePassword(f.old || '', f.new1); }
+      catch (e) { throw ['auth/invalid-credential', 'auth/wrong-password', 'auth/invalid-login-credentials'].includes(e && e.code) ? { code: 'x', message: T("Hozirgi parol noto'g'ri.", 'Текущий пароль неверный.') } : e; }
+      $('#modal').hidden = true; toast(T("✅ Parol o'zgartirildi", '✅ Пароль изменён')); return;
     } else if (form.id === 'f-profile') {
       const firstName = (f.first || '').trim(), lastName = (f.last || '').trim();
       if (!firstName || !lastName) return;
@@ -305,15 +341,23 @@ async function onSubmit(form) {
     }
   } catch (e) {
     registering = false;
-    authMsg = { ok: false, html: e && e.code === 'x' ? esc(e.message) : errText(e) };
+    authMsg = { ok: false, html: (e && e.code === 'x' ? esc(e.message) : errText(e))
+      + (e && e.code === 'not-registered' ? ` <button class="link" type="button" data-auth="register">${T("Ro'yxatdan o'tish →", 'Зарегистрироваться →')}</button>` : '') };
   }
-  render();
+  if (form.id === 'f-chpass') { if (btn) btn.disabled = false; const m = form.querySelector('.msg'); if (m) { m.className = 'msg err'; m.innerHTML = authMsg.html; m.hidden = false; } authMsg = null; return; }
+  authKeep = { first: f.first, last: f.last, login: f.login };
+  render(); refill();
+}
+let authKeep = {};
+function refill() {
+  for (const k in authKeep) { const i = document.querySelector(`.auth-form input[name=${k}]`); if (i && authKeep[k]) i.value = authKeep[k]; }
 }
 
 async function startSession(uid, email) {
   let profile = null;
   try { profile = await backend.getProfile(uid); } catch (e) { toast(errText(e)); }
   me = { uid, email, profile };
+  if (profile && !isAdmin()) { try { const k = 'evb-acc-' + uid; if (!localStorage.getItem(k)) { await backend.markAccount(email); localStorage.setItem(k, '1'); } } catch (e) {} }
   P = { learned: (profile && profile.learned) || {}, ex: (profile && profile.ex) || {}, g: fixG(profile && profile.g) };
   if (profile) {
     let flag = null; try { flag = sessionStorage.getItem('evb-login'); } catch (e) {}
@@ -828,12 +872,12 @@ function openSettings() {
 function toggleMenu(btn) {
   const old = $('.menu'); if (old) { old.remove(); btn && btn.setAttribute('aria-expanded', 'false'); return; }
   const div = document.createElement('div'); div.className = 'menu';
-  div.innerHTML = `<div class="who"><b>${esc(me.profile.firstName)} ${esc(me.profile.lastName)}</b><small>${esc(me.email)}</small></div>
+  div.innerHTML = `<div class="who"><b>${esc(me.profile.firstName)} ${esc(me.profile.lastName)}</b><small>${esc(shownLogin(me.email))}</small></div>
     ${view.page === 'admin' ? `<a href="#level-${LV}">📘 ${T("O'quv sahifasi", 'Учебная страница')}</a>` : ''}
     ${isAdmin() && view.page !== 'admin' ? `<a href="#admin">🛠️ Admin panel</a>` : ''}
     ${view.page !== 'admin' ? `<a href="#game">🎮 ${T("O'yin", 'Игра')}</a><a href="#board">🏆 ${T('Reyting', 'Рейтинг')}</a>` : ''}
     <button data-lang="${LANG === 'ru' ? 'uz' : 'ru'}">🌐 ${LANG === 'ru' ? "O'zbekcha" : 'Русский'}</button>
-    <button data-act="settings">⚙️ ${T('Sozlamalar', 'Настройки')}</button><button data-act="logout">🚪 ${T('Chiqish', 'Выйти')}</button>`;
+    <button data-act="settings">⚙️ ${T('Sozlamalar', 'Настройки')}</button><button data-act="chpass">🔑 ${T("Parolni o'zgartirish", 'Сменить пароль')}</button><button data-act="logout">🚪 ${T('Chiqish', 'Выйти')}</button>`;
   $('.appbar').appendChild(div); btn && btn.setAttribute('aria-expanded', 'true');
 }
 
@@ -842,6 +886,7 @@ async function loadAdmin() {
   admin.loading = true;
   try { [admin.users, admin.logins] = await Promise.all([backend.listUsers(), backend.listLogins(300)]); }
   catch (e) { admin.users = []; admin.logins = []; toast(errText(e)); }
+  if (!loadAdmin.filled && admin.users.length) { loadAdmin.filled = true; backend.backfillAccounts(admin.users).catch(() => { loadAdmin.filled = false; }); }
   admin.loading = false; if (view.page === 'admin') render();
 }
 function students() {
@@ -865,7 +910,7 @@ function adminStudents() {
   const q = norm(admin.q);
   const val = (u, k) => ({ name: (u.lastName + ' ' + u.firstName).toLowerCase(), email: u.email, createdAt: u.createdAt || 0, lastLogin: u.lastLogin || 0,
     loginCount: u.loginCount || 0, b: u.s.b.pct, e: u.s.e.pct, p: u.s.p.pct, i: u.s.i.pct, all: u.s.all.pct, n: u.s.all.n, sh: u.s.all.s, xp: u.g.xp, st: streakOf(u.g) }[k]);
-  const rows = list.filter(u => !q || norm(`${u.firstName} ${u.lastName} ${u.email}`).includes(q))
+  const rows = list.filter(u => !q || norm(`${u.firstName} ${u.lastName} ${shownLogin(u.email)} ${u.email}`).includes(q))
     .sort((a, b) => { const x = val(a, admin.sort), y = val(b, admin.sort); return (x > y ? 1 : x < y ? -1 : 0) * admin.dir; });
   const th = (k, l, num) => `<th class="${num ? 'num' : ''}"><button data-sort="${k}">${l}${admin.sort === k ? (admin.dir > 0 ? ' ▲' : ' ▼') : ''}</button></th>`;
   return `<div class="cards">
@@ -878,7 +923,7 @@ function adminStudents() {
     ${rows.length ? `<div class="scroll"><table class="t st-list"><thead><tr>${th('name', 'Familiya, ism')}${th('email', 'Email')}${th('createdAt', "Ro'yxatdan o'tgan")}${th('lastLogin', 'Oxirgi kirish')}${th('loginCount', 'Kirishlar', 1)}${th('b', 'Beginner')}${th('e', 'Elementary')}${th('p', 'Pre-Int')}${th('i', 'Intermed.')}${th('all', 'Umumiy')}${th('n', 'Urinishlar', 1)}${th('sh', 'Javob ko\'rdi', 1)}${th('xp', '💎 XP', 1)}${th('st', '🔥', 1)}</tr></thead>
     <tbody>${rows.map(u => `<tr data-student="${esc(u.uid)}">
       <td class="c-name"><span class="dot ${u.lastLogin && t - u.lastLogin < day ? '' : 'off'}"></span><b>${esc(u.lastName)} ${esc(u.firstName)}</b></td>
-      <td class="c-email">${esc(u.email)}</td><td class="c-reg" data-l="Ro'yxatdan:">${fmtDate(u.createdAt)}</td><td class="c-last" data-l="Oxirgi kirish:" title="${fmtTime(u.lastLogin)}">${ago(u.lastLogin)}</td>
+      <td class="c-email">${esc(shownLogin(u.email))}</td><td class="c-reg" data-l="Ro'yxatdan:">${fmtDate(u.createdAt)}</td><td class="c-last" data-l="Oxirgi kirish:" title="${fmtTime(u.lastLogin)}">${ago(u.lastLogin)}</td>
       <td class="num c-cnt" data-l="Kirishlar:">${u.loginCount || 0}</td><td data-l="Beginner">${pbar(u.s.b.pct)}</td><td data-l="Elementary">${pbar(u.s.e.pct)}</td><td data-l="Pre-Int">${pbar(u.s.p.pct)}</td><td data-l="Intermed.">${pbar(u.s.i.pct)}</td><td class="c-all" data-l="Umumiy">${pbar(u.s.all.pct)}</td><td class="num" data-l="Urinishlar:">${u.s.all.n}</td><td class="num${u.s.all.s > u.s.all.n / 2 && u.s.all.s > 2 ? ' warn' : ''}" data-l="Javob ko'rdi:">${u.s.all.s}</td><td class="num" data-l="XP:">${u.g.xp}</td><td class="num" data-l="Streak:">${streakOf(u.g)}</td></tr>`).join('')}</tbody></table></div>`
     : `<p class="empty">${list.length ? 'Hech kim topilmadi.' : "Hali hech kim ro'yxatdan o'tmagan. Saytingiz linkini o'quvchilarga yuboring."}</p>`}
     <p class="hint">Foiz = (o'rganilgan so'zlar ulushi + mashqlar ballari ulushi) / 2. Mashq bali — har bir variantning faqat birinchi tekshiruvi (javoblarni ko'rgandan keyingi urinishlar hisoblanmaydi). «Javob ko'rdi» — o'quvchi necha marta javoblarni ochgani. Eski tizimdagi ballar hisobga olinmaydi. Qatorni bosing — unitlar bo'yicha batafsil.</p>`;
@@ -887,7 +932,7 @@ function studentDetail(uid) {
   const u = students().find(x => x.uid === uid); if (!u) return;
   const m = $('#modal');
   m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><button class="btn sm x" data-act="close">✕</button>
-    <h2>${esc(u.lastName)} ${esc(u.firstName)}</h2><p class="hint">${esc(u.email)} · ro'yxatdan o'tgan: ${fmtDate(u.createdAt)} · oxirgi kirish: ${fmtTime(u.lastLogin)} · kirishlar: ${u.loginCount || 0}</p>
+    <h2>${esc(u.lastName)} ${esc(u.firstName)}</h2><p class="hint">${esc(shownLogin(u.email))} · ro'yxatdan o'tgan: ${fmtDate(u.createdAt)} · oxirgi kirish: ${fmtTime(u.lastLogin)} · kirishlar: ${u.loginCount || 0}</p>
     <div class="cards">${LEVELS.map(([c, n]) => `<div class="stat"><b>${u.s[c].pct}%</b><span>${n}: ${u.s[c].w}/${WORDS(c)} so'z · ${u.s[c].x}/${POINTS(c)} ball · ${u.s[c].n} urinish · ${u.s[c].s} marta javob ko'rdi</span></div>`).join('')}
       <div class="stat"><b>${u.s.all.pct}%</b><span>Umumiy</span></div></div>
     <div class="cards"><div class="stat"><b>💎 ${u.g.xp}</b><span>Jami XP · bu hafta ${weekXP(u.g)}</span></div><div class="stat"><b>🔥 ${streakOf(u.g)}</b><span>kun ketma-ket</span></div>
@@ -924,7 +969,7 @@ function adminActivity() {
   return `<div class="cards"><div class="stat"><b>${new Set(today.map(l => l.uid)).size}</b><span>Bugun kirgan o'quvchilar</span></div>
       <div class="stat"><b>${today.length}</b><span>Bugungi kirishlar</span></div></div>
     ${logs.length ? `<div class="scroll"><table class="t"><thead><tr><th>Vaqt</th><th>O'quvchi</th><th>Email</th></tr></thead><tbody>
-      ${logs.map(l => `<tr data-student="${esc(l.uid)}"><td>${fmtTime(l.at)}</td><td><b>${esc(l.name)}</b></td><td>${esc(l.email)}</td></tr>`).join('')}</tbody></table></div>`
+      ${logs.map(l => `<tr data-student="${esc(l.uid)}"><td>${fmtTime(l.at)}</td><td><b>${esc(l.name)}</b></td><td>${esc(shownLogin(l.email))}</td></tr>`).join('')}</tbody></table></div>`
     : `<p class="empty">Hali kirishlar yo'q.</p>`}`;
 }
 function downloadCSV() {
@@ -932,7 +977,7 @@ function downloadCSV() {
   const head = ['Familiya', 'Ism', 'Email', "Ro'yxatdan o'tgan", 'Oxirgi kirish', 'Kirishlar soni',
     'Beginner %', 'Beginner so\'zlar', 'Elementary %', 'Elementary so\'zlar', 'Pre-Int %', 'Pre-Int so\'zlar', 'Intermediate %', 'Intermediate so\'zlar', 'Umumiy %', 'Mashq urinishlari', 'Javob ko\'rgan', 'XP', 'Streak'];
   const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const lines = [head.map(cell).join(';')].concat(list.map(u => [u.lastName, u.firstName, u.email, fmtDate(u.createdAt), fmtTime(u.lastLogin), u.loginCount || 0,
+  const lines = [head.map(cell).join(';')].concat(list.map(u => [u.lastName, u.firstName, shownLogin(u.email), fmtDate(u.createdAt), fmtTime(u.lastLogin), u.loginCount || 0,
     u.s.b.pct, u.s.b.w, u.s.e.pct, u.s.e.w, u.s.p.pct, u.s.p.w, u.s.i.pct, u.s.i.w, u.s.all.pct, u.s.all.n, u.s.all.s, u.g.xp, streakOf(u.g)].map(cell).join(';')));
   const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
@@ -942,6 +987,9 @@ function downloadCSV() {
 
 // ---------- events ----------
 document.addEventListener('submit', e => { e.preventDefault(); onSubmit(e.target); });
+document.addEventListener('change', e => {
+  if (e.target.matches('[data-act=showpass]')) e.target.closest('form').querySelectorAll('input[name^=pass],input[name^=new],input[name=old]').forEach(i => i.type = e.target.checked ? 'text' : 'password');
+});
 document.addEventListener('input', e => { if (e.target.id === 'aq') { admin.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#aq'); n.focus(); n.setSelectionRange(pos, pos); } });
 document.addEventListener('change', e => {
   if (e.target.id === 'voice') { L.voice = e.target.value; saveLocal(); speak('Hello!'); }
@@ -956,7 +1004,9 @@ document.addEventListener('click', async e => {
   if (d.student) { studentDetail(d.student); return; }
   if (gameClick(d, t)) return;
   if (d.lang) { setLang(d.lang); $('.menu')?.remove(); render(); if (!$('#modal').hidden) openSettings(); return; }
-  if (d.auth) { authMode = d.auth; authMsg = null; render(); return; }
+  if (d.auth) {
+    const f = $('.auth-form form'); if (f) { const v = Object.fromEntries(new FormData(f)); authKeep = { first: v.first, last: v.last, login: v.login || v.email }; }
+    authMode = d.auth; authMsg = null; render(); refill(); return; }
   if (d.say) { speak(d.say); return; }
   if (d.sayslow) { speak(d.sayslow, true); return; }
   if (d.level) { setLevel(d.level); location.hash = 'level-' + d.level; render(); return; }
@@ -969,12 +1019,22 @@ document.addEventListener('click', async e => {
   if (d.sort) { if (admin.sort === d.sort) admin.dir *= -1; else { admin.sort = d.sort; admin.dir = ['name', 'email'].includes(d.sort) ? 1 : -1; } render(); return; }
   if (d.del) {
     if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = "Rostdan o'chirilsinmi? Yana bosing"; return; }
-    try { await backend.deleteUser(d.del); $('#modal').hidden = true; admin.users = admin.users.filter(u => u.uid !== d.del); render(); toast("O'chirildi"); } catch (err) { toast(errText(err)); }
+    try { await backend.deleteUser(d.del, (admin.users.find(u => u.uid === d.del) || {}).email); $('#modal').hidden = true; admin.users = admin.users.filter(u => u.uid !== d.del); render(); toast("O'chirildi"); } catch (err) { toast(errText(err)); }
     return;
   }
   switch (d.act) {
     case 'menu': toggleMenu(t); break;
     case 'settings': $('.menu')?.remove(); openSettings(); break;
+    case 'chpass': {
+      $('.menu')?.remove(); const m = $('#modal');
+      m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><button class="btn sm x" data-act="close">✕</button>
+        <form class="form" id="f-chpass" novalidate style="box-shadow:none;padding:0;max-width:none"><h2>🔑 ${T("Parolni o'zgartirish", 'Смена пароля')}</h2>
+        <div class="msg" hidden></div>
+        <label>${T('Hozirgi parol', 'Текущий пароль')}<input name="old" type="password" autocomplete="current-password" required></label>
+        <label>${T('Yangi parol', 'Новый пароль')}<input name="new1" type="password" autocomplete="new-password" required minlength="6" placeholder="${T('kamida 6 ta belgi', 'минимум 6 символов')}"></label>
+        <label>${T('Yangi parolni takrorlang', 'Повторите новый пароль')}<input name="new2" type="password" autocomplete="new-password" required></label>
+        ${showPass()}<button class="btn or" type="submit">${T('Saqlash', 'Сохранить')}</button></form></div>`;
+      m.hidden = false; break; }
     case 'close': $('#modal').hidden = true; break;
     case 'slow': L.slow = !L.slow; saveLocal(); t.setAttribute('aria-pressed', L.slow); break;
     case 'logout': await flush(); try { sessionStorage.removeItem('evb-login'); } catch (x) {} $('.menu')?.remove(); await backend.logout(); break;
@@ -1004,7 +1064,7 @@ document.addEventListener('keydown', e => {
   document.title = CFG.title || 'English Vocabulary';
   backend.onAuth(async u => {
     if (registering) return;
-    if (!u) { me = null; P = { learned: {}, ex: {}, g: fixG() }; admin.users = null; render(); return; }
+    if (!u) { me = null; authMode = 'login'; authKeep = {}; P = { learned: {}, ex: {}, g: fixG() }; admin.users = null; render(); return; }
     await startSession(u.uid, u.email);
   });
   render();
