@@ -212,6 +212,39 @@ function appbar(left, right = '') {
   </div></div>${demoBar()}`;
 }
 
+// ----- PWA: install as an app -----
+let installEvt = null;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const canInstall = () => !isStandalone() && (!!installEvt || isIOS());
+const installHidden = () => { try { return +localStorage.getItem('evb-noinstall') > Date.now(); } catch (e) { return false; } };
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (backend) render(); });
+addEventListener('appinstalled', () => { installEvt = null; toast(T("✅ Ilova o'rnatildi! Endi uni telefon ekranidan oching.", '✅ Приложение установлено! Открывайте его с экрана телефона.')); if (backend) render(); });
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+}
+async function doInstall() {
+  if (installEvt) {
+    installEvt.prompt();
+    try { await installEvt.userChoice; } catch (e) {}
+    installEvt = null; render(); return;
+  }
+  const m = $('#modal');
+  m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><button class="btn sm x" data-act="close">✕</button>
+    <h2>📱 ${T("Telefonga o'rnatish", 'Установка на телефон')}</h2>
+    ${isIOS() ? `<ol class="isteps">
+      <li>${T('Saytni <b>Safari</b> brauzerida oching.', 'Откройте сайт в браузере <b>Safari</b>.')}</li>
+      <li>${T('Pastdagi <b>«Ulashish»</b> tugmasini bosing', 'Нажмите кнопку <b>«Поделиться»</b> внизу')} <span class="ios-share">⬆︎</span></li>
+      <li>${T("Ro'yxatdan <b>«На экран „Домой“»</b> yoki <b>«Add to Home Screen»</b> ni tanlang.", 'Выберите <b>«На экран „Домой“»</b> (Add to Home Screen).')}</li>
+      <li>${T('<b>«Добавить» / «Add»</b> ni bosing — ekraningizda 📘 belgisi paydo bo\'ladi.', 'Нажмите <b>«Добавить»</b> — на экране появится значок 📘.')}</li></ol>`
+    : `<p>${T("Brauzer menyusini (⋮) oching va <b>«Ilovani o'rnatish»</b> yoki <b>«Bosh ekranga qo'shish»</b> ni tanlang. Chrome yoki Edge'da ishlaydi.", 'Откройте меню браузера (⋮) и выберите <b>«Установить приложение»</b> или <b>«Добавить на главный экран»</b>. Работает в Chrome и Edge.')}</p>`}
+    </div>`;
+  m.hidden = false;
+}
+const installBanner = () => canInstall() && !installHidden() ? `<div class="ibanner"><img src="icon-192.png" alt="" width="48" height="48">
+  <span><b>${T("Ilovani o'rnating", 'Установите приложение')}</b><small>${T("Telefon ekranidan bir bosishda oching — xuddi ilovadek", 'Открывайте одним нажатием с экрана — как приложение')}</small></span>
+  <button class="btn or sm" data-act="install">${T("O'rnatish", 'Установить')}</button><button class="ix" data-act="noinstall" aria-label="${T('Yopish', 'Закрыть')}">✕</button></div>` : '';
+
 // ----- navigation: left sidebar (computer) + bottom tab bar (phone) -----
 function navActive() {
   const p = view.page;
@@ -236,6 +269,7 @@ function sideNav() {
       <a class="si${on('admin-progress')}" href="#admin-progress"><i>📈</i>Progress</a>
       <a class="si${on('admin-activity')}" href="#admin-activity"><i>🕒</i>Faollik</a>` : ''}
     <div class="sh"></div>
+    ${canInstall() ? `<button class="si inst" data-act="install"><i>📱</i>${T("Ilovani o'rnatish", 'Установить приложение')}</button>` : ''}
     <button class="si" data-act="settings"><i>⚙️</i>${T('Sozlamalar', 'Настройки')}</button>
     <button class="si" data-act="chpass"><i>🔑</i>${T("Parolni o'zgartirish", 'Сменить пароль')}</button>
     <button class="si" data-act="logout"><i>🚪</i>${T('Chiqish', 'Выйти')}</button>
@@ -279,6 +313,7 @@ function mePage() {
       <button class="btn or" data-gact="review" style="margin-top:12px">🔁 ${T('Takrorlashni boshlash', 'Начать повторение')}</button>`
       : `<p class="hint">${T("Hozircha xato qilingan so'zlar yo'q. 🎉 O'yindagi xatolar shu yerda ko'rinadi.", 'Пока нет слов с ошибками. 🎉 Ошибки из игры появятся здесь.')}</p>`}
     <div class="meacts">
+      ${canInstall() ? `<button class="btn or" data-act="install">📱 ${T("Ilovani o'rnatish", 'Установить приложение')}</button>` : ''}
       <button class="btn" data-act="settings">⚙️ ${T('Sozlamalar', 'Настройки')}</button>
       <button class="btn" data-act="chpass">🔑 ${T("Parolni o'zgartirish", 'Сменить пароль')}</button>
       ${isAdmin() ? `<a class="btn" href="#admin">🛠️ Admin panel</a>` : ''}
@@ -337,6 +372,7 @@ function authPage() {
   return `${demoBar()}<div class="auth">
     <section class="auth-art"><h1>${esc(CFG.title || 'English Vocabulary')}</h1>
       <p>${T("Ingliz tili so'zlarini o'rganing: 4 daraja, 120 unit, 2400 so'z. Talaffuz, kartochkalar va mashqlar.", 'Учите английские слова: 4 уровня, 120 юнитов, 2400 слов. Произношение, карточки и упражнения.')}</p>
+      ${canInstall() ? `<button class="inst-link" type="button" data-act="install">📱 ${T("Telefonga ilova qilib o'rnatish", 'Установить как приложение')}</button>` : ''}
       <div class="stickers"><span>🍎 apple</span><span>🏫 school</span><span>✈️ travel</span><span>🌍 environment</span><span>🎉 celebrate</span></div></section>
     <section class="auth-form">${form}</section></div>`;
 }
@@ -456,6 +492,7 @@ function homePage() {
   <main class="wrap">
     <a class="gbanner" href="#game"><span class="gb-ic">🎮</span><span><b>${T("O'yin rejimi", 'Режим игры')}</b><small>${T("Darslar, XP, 🔥 streak va haftalik reyting", 'Уроки, XP, 🔥 серия и рейтинг недели')}</small></span>
       <span class="gb-st">🔥 ${streakOf(P.g)} · ⚡ ${todayXP(P.g)}/${GOAL}</span></a>
+    ${installBanner()}
     <div class="search"><input id="q" type="search" placeholder="${T("So'z qidirish / Search", 'Поиск слова / Search')}" autocomplete="off" aria-label="Search"></div>
     <div id="res"></div>
     <div class="grid">${ALL[LV].units.map(u => {
@@ -1099,6 +1136,8 @@ document.addEventListener('click', async e => {
   switch (d.act) {
     case 'menu': toggleMenu(t); break;
     case 'settings': $('.menu')?.remove(); openSettings(); break;
+    case 'install': doInstall(); break;
+    case 'noinstall': try { localStorage.setItem('evb-noinstall', Date.now() + 14 * 864e5); } catch (x) {} render(); break;
     case 'chpass': {
       $('.menu')?.remove(); const m = $('#modal');
       m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><button class="btn sm x" data-act="close">✕</button>
