@@ -372,3 +372,7 @@ body:has(.play) .toast:not(.on){transform:translateX(-50%) translateY(-220px)}
 .game .lvl[aria-selected=true]{background:var(--or);border-color:var(--or);color:#fff}
 .game .lvl[aria-selected=true] small{color:#fff}
 .rwarn{display:block;font-size:14px;color:var(--muted);font-weight:700;margin-top:8px}
+/* v5: password on the site, show-password checkbox */
+.form label.chk{display:flex;flex-direction:row;align-items:center;gap:8px;font-weight:700;font-size:14px;cursor:pointer}
+.form label.chk input{width:18px;height:18px;min-height:0;margin:0;padding:0;accent-color:var(--or)}
+.msg .link{display:inline;padding:0;margin:0 0 0 4px;font-weight:800;text-decoration:underline}
