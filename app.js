@@ -89,7 +89,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 const pre = lv => lv === 'b' ? '' : lv;
 const key = (u, i, lv) => pre(lv) + u + ':' + i;
 const bkey = (n, lv) => pre(lv) + n;
-const lvOfKey = k => /^[epi]/.test(k) ? k[0] : 'b';
+const lvOfKey = k => /^[epic]/.test(k) ? k[0] : 'b';
 // Only exercise results from the new system (ex) count; old 'best' scores are ignored.
 function stats(learned = {}, ex = {}) {
   const r = {}; let W = 0, X = 0, TW = 0, TX = 0, N = 0, S = 0;
@@ -165,12 +165,14 @@ const RULES_RU = [
 ];
 
 // ---------- view state & routing ----------
-let LV = ALL[L.level] ? L.level : 'b';
+const isWordLv = lv => LEVELS.some(([c]) => c === lv);
+let LV = isWordLv(L.level) ? L.level : 'b';
+let GLV = LV;   // level shown on the game path (can also be 'c' = collocations)
 let view = { page: 'home', unit: 0, tab: 'words', card: 0, flip: false, order: null, dir: 'en' };
 let authMode = 'login', authMsg = null;
 let admin = { tab: 'students', users: null, logins: null, q: '', sort: 'lastLogin', dir: -1, plv: 'b', loading: false };
 const uhash = (n, lv = LV) => (lv === 'b' ? '' : lv + '-') + 'unit-' + n;
-const setLevel = lv => { LV = ALL[lv] ? lv : 'b'; L.level = LV; saveLocal(); };
+const setLevel = lv => { LV = isWordLv(lv) ? lv : 'b'; GLV = LV; L.level = LV; saveLocal(); };
 
 function route() {
   const h = location.hash;
@@ -178,6 +180,8 @@ function route() {
   if (h === '#game') { if (view.page !== 'play') view.page = 'game'; }
   else if (h === '#board') { view.page = 'board'; board = null; }
   else if (h === '#me') { view.page = 'me'; }
+  else if (h === '#col') { view.page = 'col'; }
+  else if (/^#col-\d+$/.test(h)) { view.page = 'colt'; view.ct = Math.min(COLN, Math.max(1, +h.slice(5))); }
   else if (am) { view.page = 'admin'; admin.tab = am[1] || 'students'; }
   else if (m) {
     const lv = m[1] || 'b', n = Math.min(UNITS(lv), Math.max(1, +m[2]));
@@ -200,8 +204,9 @@ function render() {
   }
   if (view.page !== 'play') { clearInterval(startPlay.timer); G = null; }
   if (view.page === 'play') { app.innerHTML = playPage(); return; }
-  app.innerHTML = shell(view.page === 'unit' ? unitPage() : view.page === 'game' ? gamePage() : view.page === 'board' ? boardPage() : view.page === 'me' ? mePage() : homePage());
+  app.innerHTML = shell(view.page === 'unit' ? unitPage() : view.page === 'game' ? gamePage() : view.page === 'board' ? boardPage() : view.page === 'me' ? mePage() : view.page === 'col' ? colPage() : view.page === 'colt' ? colTopicPage(view.ct) : homePage());
   const q = $('#q'); if (q) q.addEventListener('input', () => { $('#res').innerHTML = search(q.value); });
+  const cq = $('#cq'); if (cq) cq.addEventListener('input', () => { $('#cres').innerHTML = colSearch(cq.value); });
 }
 
 const demoBar = () => backend.demo ? `<div class="demo"><div class="wrap">🧪 ${T("DEMO rejim — ma'lumotlar faqat shu brauzerda, email yuborilmaydi.", 'ДЕМО-режим — данные только в этом браузере, письма не отправляются.')}</div></div>` : '';
@@ -225,6 +230,11 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
 }
 async function doInstall() {
+  // Chrome may announce "installable" a few seconds after the page loads: wait up to 3 s
+  if (!installEvt && isAndroid()) {
+    toast(T('⏳ Tekshirilmoqda…', '⏳ Проверяем…'));
+    for (let k = 0; k < 15 && !installEvt; k++) await new Promise(r => setTimeout(r, 200));
+  }
   if (installEvt) {
     installEvt.prompt();
     try { await installEvt.userChoice; } catch (e) {}
@@ -238,13 +248,13 @@ async function doInstall() {
       <li>${T('Pastdagi <b>«Ulashish»</b> tugmasini bosing', 'Нажмите кнопку <b>«Поделиться»</b> внизу')} <span class="ios-share">⬆︎</span></li>
       <li>${T("Ro'yxatdan <b>«На экран „Домой“»</b> yoki <b>«Add to Home Screen»</b> ni tanlang.", 'Выберите <b>«На экран „Домой“»</b> (Add to Home Screen).')}</li>
       <li>${T('<b>«Добавить» / «Add»</b> ni bosing — ekraningizda 📘 belgisi paydo bo\'ladi.', 'Нажмите <b>«Добавить»</b> — на экране появится значок 📘.')}</li></ol>`
-    : isAndroid() ? `<p class="hint">${T("Bu brauzer (masalan, Telegram ichidagi) ilovani o'rnata olmaydi. Saytni <b>Chrome</b>'da oching:", 'Этот браузер (например, внутри Telegram) не умеет устанавливать приложения. Откройте сайт в <b>Chrome</b>:')}</p>
+    : isAndroid() ? `<p>${T("Sayt Telegram yoki Google ilovasi <b>ichida</b> ochilgan bo'lsa (tepada <b>✕</b> belgisi bor), u yerdan o'rnatib bo'lmaydi. Avval saytni <b>Chrome</b>'da oching:", 'Если сайт открыт <b>внутри</b> Telegram или приложения Google (вверху есть <b>✕</b>), установить оттуда нельзя. Сначала откройте сайт в <b>Chrome</b>:')}</p>
+      <a class="btn or big" href="intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(location.origin + location.pathname)};end">🌐 ${T("Chrome'da ochish", 'Открыть в Chrome')}</a>
+      <p class="hint" style="margin-top:14px">${T("Chrome'da sayt ochilgach, «📱 O'rnatish» ni yana bosing. Agar baribir shu oyna chiqsa:", 'Когда сайт откроется в Chrome, снова нажмите «📱 Установить». Если опять появилось это окно:')}</p>
       <ol class="isteps">
-      <li>${T("Yuqori o'ng burchakdagi <b>⋮</b> tugmasini bosing.", 'Нажмите <b>⋮</b> в правом верхнем углу.')}</li>
-      <li>${T("<b>«Открыть в Chrome»</b> yoki <b>«Открыть в браузере»</b> ni tanlang.", 'Выберите <b>«Открыть в Chrome»</b> или <b>«Открыть в браузере»</b>.')}</li>
-      <li>${T("Chrome'da sayt ochilgach, <b>«📱 O'rnatish»</b> tugmasini bosing. Chiqmasa: <b>⋮ → «Установить приложение»</b> yoki <b>«Добавить на гл. экран»</b>.", 'В Chrome нажмите <b>«📱 Установить»</b>. Если кнопки нет: <b>⋮ → «Установить приложение»</b> или <b>«Добавить на гл. экран»</b>.')}</li></ol>
-      <p class="hint">${T("Yoki havolani nusxalab, Chrome'ga qo'ying:", 'Или скопируйте ссылку и вставьте в Chrome:')}</p>
-      <button class="btn or" data-act="copylink">📋 ${T('Havolani nusxalash', 'Скопировать ссылку')}</button>`
+      <li>${T("Chrome'ning yuqori o'ng burchagidagi <b>⋮</b> tugmasini bosing.", 'Нажмите <b>⋮</b> в правом верхнем углу Chrome.')}</li>
+      <li>${T("<b>«Установить приложение»</b> yoki <b>«Добавить на гл. экран»</b> → <b>«Установить»</b> ni tanlang.", 'Выберите <b>«Установить приложение»</b> или <b>«Добавить на гл. экран»</b> → <b>«Установить»</b>.')}</li></ol>
+      <button class="link" data-act="copylink">📋 ${T('Havolani nusxalash', 'Скопировать ссылку')}</button>`
     : `<p>${T("Brauzer menyusini (⋮) oching va <b>«Ilovani o'rnatish»</b> yoki <b>«Bosh ekranga qo'shish»</b> ni tanlang. Chrome yoki Edge'da ishlaydi.", 'Откройте меню браузера (⋮) и выберите <b>«Установить приложение»</b> или <b>«Добавить на главный экран»</b>. Работает в Chrome и Edge.')}</p>`}
     </div>`;
   m.hidden = false;
@@ -256,7 +266,7 @@ const installBanner = () => canInstall() && !installHidden() ? `<div class="iban
 // ----- navigation: left sidebar (computer) + bottom tab bar (phone) -----
 function navActive() {
   const p = view.page;
-  return p === 'unit' || p === 'home' ? 'home' : p === 'admin' ? 'admin-' + admin.tab : p;
+  return p === 'unit' || p === 'home' ? 'home' : p === 'admin' ? 'admin-' + admin.tab : p === 'colt' ? 'col' : p;
 }
 function sideNav() {
   const a = navActive(), due = dueWords().length, s = stats(P.learned, P.ex), g = P.g, t = todayXP(g);
@@ -265,6 +275,7 @@ function sideNav() {
   return `<nav class="side" aria-label="${T('Menyu', 'Меню')}">
     <a class="sbrand" href="#level-${LV}">📘 <span>${esc(CFG.title || 'English Vocabulary')}</span></a>
     <a class="si${on('home')}" href="#level-${LV}"><i>🏠</i>${T('Unitlar', 'Юниты')}</a>
+    <a class="si${on('col')}" href="#col"><i>🧩</i>Collocations</a>
     <a class="si${on('game')}" href="#game"><i>🎮</i>${T("O'yin", 'Игра')}</a>
     <button class="si" data-gact="review"><i>🔁</i>${T('Takrorlash', 'Повторение')}${badge}</button>
     <button class="si" data-gact="speed"><i>⏱️</i>${T("Tezlik o'yini", 'Игра на скорость')}</button>
@@ -498,6 +509,7 @@ function homePage() {
     <div class="stats"><div class="bar"><i style="width:${t / WORDS(LV) * 100}%"></i></div><b>${esc(ALL[LV].name)}: ${t} / ${WORDS(LV)} ${T("so'z o'rganildi", 'слов выучено')}</b></div>
   </div></header>
   <main class="wrap">
+    <a class="gbanner purple" href="#col"><span class="gb-ic">🧩</span><span><b>Collocations</b><small>${T(`${COLW} ta so'z birikmasi va ibora · ${COLN} mavzu`, `${COLW} словосочетаний и идиом · ${COLN} тем`)}</small></span><span class="gb-st">${COL.units.filter(u => colBest(u.n) != null).length}/${COLN}</span></a>
     <a class="gbanner" href="#game"><span class="gb-ic">🎮</span><span><b>${T("O'yin rejimi", 'Режим игры')}</b><small>${T("Darslar, XP, 🔥 streak va haftalik reyting", 'Уроки, XP, 🔥 серия и рейтинг недели')}</small></span>
       <span class="gb-st">🔥 ${streakOf(P.g)} · ⚡ ${todayXP(P.g)}/${GOAL}</span></a>
     ${installBanner()}
@@ -639,6 +651,76 @@ function check(show) {
 }
 
 // =====================================================================
+// ---------- COLLOCATIONS: 27 topics, list + 🔊, test (10 questions), game level 'c' ----------
+// Results: P.g.cx = { topicNo: { b: best /10, n: tests taken, t: time } }. Game stars live in P.g.c['c'+n] like other levels.
+const COL = window.COL || { name: 'Collocations', units: [] };
+ALL.c = COL;
+const COLN = COL.units.length, COLW = COL.units.reduce((s, u) => s + u.words.length, 0);
+const colBest = n => ((P.g.cx || {})[n] || {}).b;
+function colPage() {
+  const done = COL.units.filter(u => colBest(u.n) != null).length;
+  return `${appbar(`<a class="ib" href="#level-${LV}">← ${T('Unitlar', 'Юниты')}</a><span class="crumb">🧩 Collocations</span>`)}
+  <div class="hero col"><div class="wrap"><h1>🧩 Collocations</h1>
+    <p>${T(`Ingliz tilida birga ishlatiladigan so'z birikmalari va iboralar: ${COLN} mavzu, ${COLW} ta. Har birini tinglang, tarjimasini o'rganing va test ishlang.`, `Устойчивые словосочетания и идиомы английского: ${COLN} тем, ${COLW} выражений. Слушайте, учите перевод и проходите тесты.`)}</p>
+    <div class="stats"><div class="bar"><i style="width:${done / COLN * 100}%"></i></div><b>${T(`Test ishlangan mavzular: ${done} / ${COLN}`, `Тем с пройденным тестом: ${done} / ${COLN}`)}</b></div></div></div>
+  <main class="wrap">
+    <a class="gbanner purple" href="#game" data-glevel="c"><span class="gb-ic">🎮</span><span><b>${T("Kolokatsiyalarni o'yinda o'rganing", 'Учите коллокации в игре')}</b><small>${T('Darslar, XP va ★ yulduzlar', 'Уроки, XP и ★ звёзды')}</small></span></a>
+    <div class="search"><input id="cq" type="search" placeholder="${T('Kolokatsiya qidirish: make friends, qarz…', 'Поиск: make friends, долг…')}" aria-label="Search" autocomplete="off"><div id="cres"></div></div>
+    <div class="grid">${COL.units.map(u => { const b = colBest(u.n), c = crowns(u.n, 'c');
+      return `<a class="tile col" href="#col-${u.n}"><span class="no">${u.n}</span><span class="em">${picHTML(u.pic)}</span>
+        <b>${esc(u.en)}</b><small>${esc(tr(u))} · ${esc(tr2(u))}</small>
+        <span class="mini"><span>${u.words.length} ${T('ta', 'шт.')}</span><span style="margin-left:auto">${b != null ? `📝 ${b}/10` : ''} <span class="star">${'★'.repeat(c)}</span></span></span></a>`; }).join('')}</div>
+  </main>`;
+}
+function colSearch(q) {
+  q = norm(q); if (q.length < 2) return '';
+  const hits = [];
+  for (const u of COL.units) u.words.forEach(w => { if ([w.en, w.alt, w.uz, w.ru].some(x => norm(x || '').includes(q))) hits.push([u, w]); });
+  if (!hits.length) return `<p class="hint">${T('Hech narsa topilmadi.', 'Ничего не найдено.')}</p>`;
+  return `<div class="results">${hits.slice(0, 20).map(([u, w]) =>
+    `<a href="#col-${u.n}"><span style="font-size:24px">${picHTML(u.pic)}</span><span><b>${esc(w.en)}</b> — ${esc(tr(w))}</span><span class="hint">${esc(u.en)}</span></a>`).join('')}</div>`;
+}
+function colTopicPage(n) {
+  const u = COL.units[n - 1], b = colBest(n), x = (P.g.cx || {})[n] || {}, c = crowns(n, 'c');
+  return `${appbar(`<a class="ib" href="#col">← Collocations</a><span class="crumb">${n}/${COLN}</span>`)}
+  <div class="uhead col"><div class="wrap">
+    <a class="ib" href="#col-${n - 1}" ${n === 1 ? 'hidden' : ''} aria-label="‹">‹</a>
+    <h2>${picHTML(u.pic)} ${n}. ${esc(u.en)}<small>${esc(tr(u))} · ${esc(tr2(u))} · ${u.words.length} ${T('ta kolokatsiya', 'коллокаций')}</small></h2>
+    <a class="ib" href="#col-${n + 1}" ${n === COLN ? 'hidden' : ''} aria-label="›">›</a></div></div>
+  <main class="wrap">
+    <div class="cacts">
+      <button class="btn or" data-ctest="${n}">📝 ${T('Test ishlash (10 savol)', 'Пройти тест (10 вопросов)')}</button>
+      <button class="btn" data-clesson="${n}">🎮 ${T("O'yin darsi", 'Игровой урок')} ${'★'.repeat(c)}${'☆'.repeat(3 - c)}</button>
+      <span class="score">${b != null ? `${T('Eng yaxshi natija', 'Лучший результат')}: <b>${b}/10</b> · ${x.n} ${T('marta', 'раз')}` : ''}</span></div>
+    <div class="clist">${u.words.map(w => `<div class="crow">
+      <button class="say" data-say="${esc(w.en)}" aria-label="Listen">🔊</button>
+      <div><b>${esc(w.en)}</b>${w.alt ? ` <span class="alt">= ${esc(w.alt)}</span>` : ''}
+        <div class="ctr">${esc(tr(w))}</div><div class="ctr2">${esc(tr2(w))}</div>
+        ${w.ex ? `<div class="cex"><button class="say sm" data-say="${esc(w.ex)}" aria-label="Listen">🔊</button><i>${esc(w.ex)}</i></div>` : ''}</div></div>`).join('')}</div>
+    <div class="row" style="justify-content:space-between;margin:20px 0 40px">
+      ${n > 1 ? `<a class="btn" href="#col-${n - 1}">‹ ${esc(COL.units[n - 2].en)}</a>` : '<span></span>'}
+      ${n < COLN ? `<a class="btn" href="#col-${n + 1}">${esc(COL.units[n].en)} ›</a>` : ''}</div>
+  </main>`;
+}
+// gap questions: blank out one content word of the collocation
+const STOPW = new Set("a an the of to in on at for with and or is it its it's one one's someone someone's smb smth something be as by from up out off your you my me his her their our that this not".split(' '));
+function gapSplit(en) {
+  const ws = en.split(' '), cand = [];
+  ws.forEach((w, k) => { const core = w.replace(/^[^A-Za-z]+|[^A-Za-z'-]+$/g, ''); if (core.length >= 3 && !STOPW.has(core.toLowerCase())) cand.push(k); });
+  if (!cand.length) return null;
+  const k = cand[Math.floor(Math.random() * cand.length)], w = ws[k], core = w.replace(/^[^A-Za-z]+|[^A-Za-z'-]+$/g, ''), at = w.indexOf(core);
+  return { word: core, pre: [...ws.slice(0, k), w.slice(0, at)].join(' ').replace(/ $/, k ? ' ' : ''), post: w.slice(at + core.length) + (k < ws.length - 1 ? ' ' + ws.slice(k + 1).join(' ') : '') };
+}
+function gapOpts(u, i, ans) {
+  const seen = new Set([norm(ans)]), out = [ans];
+  for (const j of shuffled(u.words.map((_, k) => k))) {
+    if (out.length === 4) break; if (j === i) continue;
+    const g = gapSplit(u.words[j].en); if (g && !seen.has(norm(g.word))) { seen.add(norm(g.word)); out.push(g.word); }
+  }
+  return shuffled(out);
+}
+
+// =====================================================================
 // ---------- GAME (Duolingo-style): path, lessons, XP, streak, review, speed, weekly ranking ----------
 // P.g = { xp, st (streak), last (day no), wk (week no), wxp (week XP), day:{dayNo:xp}, c:{unitKey:crowns 0-3}, rv:{wordKey:[box,dueDay]}, sp (speed best), ls (lessons) }
 const GOAL = 30;
@@ -659,9 +741,9 @@ function addXP(n) {
   gDirty = true; scheduleSave();
 }
 const boardRow = () => ({ name: `${me.profile.firstName} ${(me.profile.lastName || '')[0] || ''}.`, wk: P.g.wk, wxp: P.g.wxp, xp: P.g.xp, st: P.g.st, last: P.g.last });
-const crowns = (n, lv = LV) => P.g.c[bkey(n, lv)] || 0;
-const unlocked = (n, lv = LV) => n === 1 || crowns(n - 1, lv) > 0;
-const parseKey = k => { const lv = lvOfKey(k), [n, i] = k.replace(/^[epi]/, '').split(':').map(Number); return { lv, n, i }; };
+const crowns = (n, lv = GLV) => P.g.c[bkey(n, lv)] || 0;
+const unlocked = (n, lv = GLV) => n === 1 || crowns(n - 1, lv) > 0;
+const parseKey = k => { const lv = lvOfKey(k), [n, i] = k.replace(/^[epic]/, '').split(':').map(Number); return { lv, n, i }; };
 const dueWords = () => Object.keys(P.g.rv).filter(k => P.g.rv[k][1] <= dayNo());
 
 // ----- question builder -----
@@ -687,6 +769,10 @@ function mkQ(t, lv, n, i) {
     q.accept = t === 'hear' ? [norm(en)] : u.words.filter(x => x[p.lang] === p.q).map(x => norm(E(x)));
   }
   else if (t === 'tiles') { q.ans = en; const extra = pick('aeiourstlnm'.split('').filter(c => !en.toLowerCase().includes(c)), 2); q.tiles = shuffled([...en.split(''), ...extra]); q.prompt = cPrompt(w).q; }
+  else if (t === 'gap' || t === 'gapt') {
+    const g = gapSplit(w.en); Object.assign(q, { pre: g.pre, post: g.post, ans: g.word, say: w.en });
+    if (t === 'gap') q.opts = gapOpts(u, i, g.word); else q.accept = [norm(g.word)];
+  }
   else if (t === 'match') {
     const seen = new Set(), ids = [i];  seen.add(tr(w));
     for (const j of shuffled(u.words.map((_, k) => k))) { if (ids.length === 4) break; if (!seen.has(tr(u.words[j]))) { seen.add(tr(u.words[j])); ids.push(j); } }
@@ -694,14 +780,19 @@ function mkQ(t, lv, n, i) {
   }
   return q;
 }
-const fits = (t, w) => t === 'fill' ? !!findIn(base(w.en), w.ex)
+const fits = (t, w) => t === 'gap' || t === 'gapt' ? !!gapSplit(w.en) : t === 'fill' ? !!findIn(base(w.en), w.ex)
   : t === 'tiles' ? /^[A-Za-z]{2,11}$/.test(base(w.en)) : true;
 const PLAN = [
   ['pic', 'tr', 'listen', 'rev', 'match', 'pic', 'tr', 'listen', 'rev', 'fill'],
   ['tr', 'fill', 'type', 'listen', 'tiles', 'match', 'rev', 'type', 'pic', 'fill'],
   ['type', 'hear', 'fill', 'tiles', 'match', 'type', 'tr', 'hear', 'fill', 'tiles']];
-function makeLesson(lv, n) {
-  const u = ALL[lv].units[n - 1], plan = PLAN[Math.min(2, crowns(n, lv))];
+const PLANC = [
+  ['tr', 'rev', 'listen', 'gap', 'match', 'tr', 'rev', 'gap', 'listen', 'tr'],
+  ['gap', 'rev', 'listen', 'tr', 'match', 'gap', 'rev', 'gap', 'listen', 'tr'],
+  ['gap', 'gapt', 'listen', 'rev', 'match', 'gapt', 'gap', 'rev', 'gapt', 'listen']];
+const CTEST = ['tr', 'rev', 'gap', 'listen', 'gap', 'rev', 'tr', 'gap', 'listen', 'gapt'];
+function makeLesson(lv, n, fixed) {
+  const u = ALL[lv].units[n - 1], plan = fixed ? shuffled(fixed) : (lv === 'c' ? PLANC : PLAN)[Math.min(2, crowns(n, lv))];
   let pool = shuffled(u.words.map((_, k) => k)); const qs = [];
   for (const t of plan) {
     let j = pool.findIndex(k => fits(t, u.words[k]));
@@ -711,15 +802,16 @@ function makeLesson(lv, n) {
   }
   return qs;
 }
-function startPlay(mode, n) {
-  const base0 = { mode, lv: LV, n, hearts: 3, done: 0, correct: 0, wrong: 0, res: null, seen: new Set() };
-  if (mode === 'lesson') { if (!unlocked(n)) { toast(T("Avval oldingi darsni tugating 🔒", 'Сначала пройдите предыдущий урок 🔒')); return; } G = { ...base0, queue: makeLesson(LV, n) }; }
+function startPlay(mode, n, lv = GLV) {
+  const base0 = { mode, lv, n, hearts: 3, done: 0, correct: 0, wrong: 0, res: null, seen: new Set() };
+  if (mode === 'lesson') { if (!unlocked(n, lv)) { toast(T("Avval oldingi darsni tugating 🔒", 'Сначала пройдите предыдущий урок 🔒')); return; } G = { ...base0, queue: makeLesson(lv, n) }; }
+  else if (mode === 'ctest') G = { ...base0, lv: 'c', queue: makeLesson('c', n, CTEST) };
   else if (mode === 'review') {
     const due = shuffled(dueWords()).slice(0, 10);
     if (!due.length) { toast(T("Hozircha takrorlash yo'q. Xato qilgan so'zlaringiz shu yerga tushadi.", 'Пока нечего повторять. Сюда попадают слова с ошибками.')); return; }
-    G = { ...base0, queue: due.map(k => { const p = parseKey(k); return mkQ(['tr', 'rev', 'type'][Math.floor(Math.random() * 3)], p.lv, p.n, p.i); }) };
+    G = { ...base0, queue: due.map(k => { const p = parseKey(k); const ts = p.lv === 'c' ? ['tr', 'rev', 'gap'] : ['tr', 'rev', 'type']; return mkQ(ts[Math.floor(Math.random() * 3)], p.lv, p.n, p.i); }) };
   } else if (mode === 'speed') {
-    const ws = []; ALL[LV].units.forEach(u => { if (crowns(u.n) > 0 || u.n === 1) ws.push(...u.words.map((w, i) => ({ w, u }))); });
+    const ws = []; ALL[lv].units.forEach(u => { if (crowns(u.n, lv) > 0 || u.n === 1) ws.push(...u.words.map((w, i) => ({ w, u }))); });
     G = { mode, pool: ws, score: 0, wrong: 0, t0: Date.now(), res: null }; nextSpeed();
     clearInterval(startPlay.timer); startPlay.timer = setInterval(tickSpeed, 200);
   }
@@ -779,6 +871,12 @@ function finishPlay() {
     for (const x in P.g.lx) if (P.g.lx[x][0] !== d) delete P.g.lx[x];
     if (c < 3) P.g.c[k] = c + 1;
     P.g.ls = (P.g.ls || 0) + 1;
+  } else if (G.mode === 'ctest') {
+    // collocation test: score = questions right on the first try; no XP (XP comes from game lessons)
+    xp = 0; const sc = Math.max(0, G.total - G.seen.size); P.g.cx = P.g.cx || {};
+    const r = P.g.cx[G.n] = P.g.cx[G.n] || { n: 0 }; const best = sc > (r.b || -1);
+    r.n = (r.n || 0) + 1; if (best) r.b = sc; r.t = Date.now(); G.score = sc;
+    note = (best ? T('🎉 Yangi eng yaxshi natija!', '🎉 Новый лучший результат!') + ' ' : '') + T("Xato qilingan kolokatsiyalar «Takrorlash»ga qo'shildi.", 'Ошибки добавлены в «Повторение».');
   } else xp = 2 * Math.max(0, G.total - G.seen.size);   // review: only words answered right the first time
   if (xp) addXP(xp); else { gDirty = true; scheduleSave(); }
   G.res = { xp, acc, note };
@@ -823,8 +921,8 @@ function gameStats() {
 }
 function gamePage() {
   const g = P.g, due = dueWords().length, t = todayXP(g);
-  let cur = ALL[LV].units.find(u => unlocked(u.n) && !crowns(u.n)); cur = cur ? cur.n : 0;
-  return `${appbar(`<a class="ib" href="#level-${LV}">← ${T('Unitlar', 'Юниты')}</a><span class="crumb"><span class="lv">${esc(ALL[LV].name)}</span>🎮 ${T("O'yin", 'Игра')}</span>`)}
+  let cur = ALL[GLV].units.find(u => unlocked(u.n) && !crowns(u.n)); cur = cur ? cur.n : 0;
+  return `${appbar(`<a class="ib" href="#level-${LV}">← ${T('Unitlar', 'Юниты')}</a><span class="crumb"><span class="lv">${esc(ALL[GLV].name)}</span>🎮 ${T("O'yin", 'Игра')}</span>`)}
   <main class="wrap game">
     ${gameStats()}
     <div class="goal"><div class="bar"><i style="width:${Math.min(100, t / GOAL * 100)}%"></i></div><small>${t >= GOAL ? T('🎯 Kunlik maqsad bajarildi!', '🎯 Дневная цель выполнена!') : T(`Kunlik maqsad: ${GOAL} XP`, `Цель на день: ${GOAL} XP`)}</small></div>
@@ -832,12 +930,12 @@ function gamePage() {
       <button class="gbtn" data-gact="review">🔁 ${T('Xatolarni takrorlash', 'Повторить ошибки')}${due ? `<em>${due}</em>` : ''}</button>
       <button class="gbtn" data-gact="speed">⏱️ ${T('Tezlik o\'yini', 'Игра на скорость')}${g.sp ? `<em class="lt">${T('rekord', 'рекорд')} ${g.sp}</em>` : ''}</button>
       <a class="gbtn" href="#board">🏆 ${T('Haftalik reyting', 'Рейтинг недели')}</a></div>
-    <div class="levels" role="tablist">${LEVELS.map(([c, n]) => `<button class="lvl" data-glevel="${c}" aria-selected="${c === LV}"><b>${n}</b><small>${ALL[c].units.filter(u => crowns(u.n, c)).length}/${UNITS(c)}</small></button>`).join('')}</div>
-    <div class="path">${ALL[LV].units.map(u => {
+    <div class="levels" role="tablist">${[...LEVELS, ['c', '🧩 Collocations']].map(([c, n]) => `<button class="lvl" data-glevel="${c}" aria-selected="${c === GLV}"><b>${n}</b><small>${ALL[c].units.filter(u => crowns(u.n, c)).length}/${UNITS(c)}</small></button>`).join('')}</div>
+    <div class="path">${ALL[GLV].units.map(u => {
       const c = crowns(u.n), open = unlocked(u.n), x = Math.round(Math.sin(u.n * 0.85) * 34);
       return `<button class="node ${c >= 3 ? 'gold' : c ? 'done' : open ? 'open' : 'lock'} ${u.n === cur ? 'cur' : ''}" data-lesson="${u.n}" style="--x:${x}%">
         ${u.n === cur ? `<span class="start">${T('BOSHLASH', 'НАЧАТЬ')}</span>` : ''}
-        <span class="disc">${open ? picHTML(u.words[0].pic) : '🔒'}</span>
+        <span class="disc">${open ? picHTML(u.pic || u.words[0].pic) : '🔒'}</span>
         <span class="crowns">${'★'.repeat(c)}${'☆'.repeat(3 - c)}</span>
         <small>${u.n}. ${esc(u.en)}</small></button>`; }).join('')}</div>
     <p class="hint" style="text-align:center;margin:20px 0 40px">${T("Har bir dars — 10 ta savol va 3 ta ❤️. Darsni 3 marta o'tsangiz ★★★ bo'ladi, har safar qiyinroq. Yangi dars — 20 XP gacha, ★★★ darsni takrorlash — kuniga bir marta 5 XP. Xato qilgan so'zlar «Takrorlash»ga tushadi.", 'Каждый урок — 10 вопросов и 3 ❤️. Пройдите урок 3 раза — ★★★, каждый раз сложнее. Новый урок — до 20 XP, повтор урока ★★★ — 5 XP раз в день. Слова с ошибками попадают в «Повторение».')}</p>
@@ -852,7 +950,9 @@ const QTITLE = {
   type: ["Inglizcha yozing", 'Напишите по-английски'],
   hear: ["Eshitganingizni yozing", 'Напишите, что слышите'],
   tiles: ["Harflardan so'z tuzing", 'Составьте слово из букв'],
-  match: ["Juftlarini toping", 'Найдите пары'] };
+  match: ["Juftlarini toping", 'Найдите пары'],
+  gap: ["Tushib qolgan so'zni tanlang", 'Выберите пропущенное слово'],
+  gapt: ["Tushib qolgan so'zni yozing", 'Впишите пропущенное слово'] };
 function qHTML(q) {
   const u = ALL[q.lv].units[q.n - 1], w = u.words[q.i], dis = G.state !== 'ask' ? 'disabled' : '';
   const head = `<h2 class="qt">${T(...QTITLE[q.t])}</h2>`;
@@ -871,6 +971,8 @@ function qHTML(q) {
     case 'tiles': return head + `<div class="qbig"><b>${esc(q.prompt)}</b></div>
       <div class="tline">${G.pickd.map((k, j) => `<button class="tile2" data-gundo="${j}" ${dis}>${esc(q.tiles[k])}</button>`).join('') || '&nbsp;'}</div>
       <div class="tbank">${q.tiles.map((c, k) => `<button class="tile2 ${G.pickd.includes(k) ? 'used' : ''}" data-gtile="${k}" ${dis || (G.pickd.includes(k) ? 'disabled' : '')}>${esc(c)}</button>`).join('')}</div>`;
+    case 'gap': return head + `<div class="qsent">${esc(q.pre)}<span class="blank">${G.sel != null ? esc(q.opts[G.sel]) : '_____'}</span>${esc(q.post)}</div><p class="hint">${esc(tr(w))}</p>` + opts();
+    case 'gapt': return head + `<div class="qsent">${esc(q.pre)}<span class="blank">_____</span>${esc(q.post)}</div><p class="hint">${esc(tr(w))}</p><input id="gin" class="gin" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(G.typed)}" ${dis} placeholder="${T("So'zni yozing…", 'Впишите слово…')}">`;
     case 'match': return head + `<div class="mgrid"><div>${q.ids.map(i => `<button class="gopt ${G.matched.includes(i) ? 'gone' : G.ml === i ? 'sel' : ''} ${G.mbad && G.mbad[0] === i ? 'wrongo' : ''}" data-gl="${i}" ${G.matched.includes(i) ? 'disabled' : ''}>${esc(base(u.words[i].en))}</button>`).join('')}</div>
       <div>${q.right.map(i => `<button class="gopt ${G.matched.includes(i) ? 'gone' : ''} ${G.mbad && G.mbad[1] === i ? 'wrongo' : ''}" data-gr="${i}" ${G.matched.includes(i) ? 'disabled' : ''}>${esc(tr(u.words[i]))}</button>`).join('')}</div></div>`;
   }
@@ -892,6 +994,9 @@ function playPage() {
   if (G.res) {
     if (G.res.fail) return resultHTML('💔', T('Jonlar tugadi', 'Жизни закончились'), [[G.correct, T("to'g'ri", 'верно')], [G.wrong, T('xato', 'ошибок')]],
       T("Xavotir olmang — xato so'zlar «Takrorlash»ga qo'shildi.", 'Не страшно — слова с ошибками добавлены в «Повторение».'), true);
+    if (G.mode === 'ctest') return resultHTML(G.score >= 8 ? '🎉' : G.score >= 5 ? '👍' : '📝', T(`Natija: ${G.score}/10`, `Результат: ${G.score}/10`),
+      [[G.score + '/10', T('birinchi urinishda', 'с первой попытки')], [(P.g.cx[G.n].b) + '/10', T('eng yaxshi', 'лучший')], [P.g.cx[G.n].n, T('marta ishlandi', 'попыток')]],
+      `<small class="rwarn">${esc(G.res.note)}</small>`, false, true);
     return resultHTML('🎉', G.mode === 'review' ? T('Takrorlash tugadi!', 'Повторение завершено!') : T('Dars tugadi!', 'Урок пройден!'),
       [[`+${G.res.xp}`, 'XP'], [G.res.acc + '%', T('aniqlik', 'точность')], ['🔥 ' + streakOf(P.g), T('kun ketma-ket', 'дней подряд')]],
       (G.mode === 'lesson' ? `${'★'.repeat(crowns(G.n, G.lv))}${'☆'.repeat(3 - crowns(G.n, G.lv))}` : '') + (G.res.note ? `<small class="rwarn">${esc(G.res.note)}</small>` : ''));
@@ -912,7 +1017,7 @@ function resultHTML(icon, title, cards, note, retry) {
   return `<div class="play res"><div class="pq"><div class="ricon">${icon}</div><h2>${title}</h2>
     ${note ? `<p class="rnote">${note}</p>` : ''}
     <div class="rcards">${cards.map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
-    <div class="row" style="justify-content:center">${retry ? `<button class="btn" data-gact="again">↻ ${T('Qaytadan', 'Заново')}</button>` : G.mode === 'speed' ? `<button class="btn" data-gact="speed">↻ ${T('Yana', 'Ещё раз')}</button>` : ''}
+    <div class="row" style="justify-content:center">${retry || G.mode === 'ctest' ? `<button class="btn" data-gact="again">↻ ${T('Qaytadan', 'Заново')}</button>` : G.mode === 'speed' ? `<button class="btn" data-gact="speed">↻ ${T('Yana', 'Ещё раз')}</button>` : ''}
       <button class="btn or" data-gact="quit">${T('Davom etish', 'Продолжить')}</button></div></div></div>`;
 }
 let board = null;
@@ -935,7 +1040,9 @@ function boardPage() {
 }
 function gameClick(d, t) {
   if (d.lesson) { startPlay('lesson', +d.lesson); return true; }
-  if (d.glevel) { setLevel(d.glevel); render(); return true; }
+  if (d.glevel) { if (d.glevel === 'c') GLV = 'c'; else setLevel(d.glevel); if (location.hash === '#game') render(); else location.hash = 'game'; return true; }
+  if (d.ctest) { startPlay('ctest', +d.ctest, 'c'); return true; }
+  if (d.clesson) { GLV = 'c'; startPlay('lesson', +d.clesson, 'c'); return true; }
   if (!d.gact && !('gopt' in d) && !('gtile' in d) && !('gundo' in d) && !('gl' in d) && !('gr' in d)) return false;
   if ('gopt' in d) { if (G.state === 'ask') { G.sel = +d.gopt; const q = curQ(); if (q.t === 'rev' || q.t === 'pic' || q.t === 'listen') speak(q.opts[G.sel]); render(); } return true; }
   if ('gtile' in d) { if (G.state === 'ask') { G.pickd.push(+d.gtile); render(); } return true; }
@@ -950,8 +1057,11 @@ function gameClick(d, t) {
   switch (d.gact) {
     case 'check': gCheck(); break;
     case 'next': gNext(); break;
-    case 'quit': clearInterval(startPlay.timer); G = null; view.page = 'game'; if (location.hash !== '#game') location.hash = 'game'; else render(); break;
-    case 'again': startPlay(G.mode, G.n); break;
+    case 'quit': {
+      clearInterval(startPlay.timer); const back = G && G.mode === 'ctest' ? '#col-' + G.n : '#game'; G = null;
+      if (location.hash !== back) location.hash = back.slice(1); else { route(); }
+      break; }
+    case 'again': startPlay(G.mode, G.n, G.lv); break;
     case 'review': startPlay('review'); break;
     case 'speed': startPlay('speed'); break;
     case 'sp-yes': speedAnswer(true); break;
@@ -1054,6 +1164,7 @@ function studentDetail(uid) {
     <h2>${esc(u.lastName)} ${esc(u.firstName)}</h2><p class="hint">${esc(shownLogin(u.email))} · ro'yxatdan o'tgan: ${fmtDate(u.createdAt)} · oxirgi kirish: ${fmtTime(u.lastLogin)} · kirishlar: ${u.loginCount || 0}</p>
     <div class="cards">${LEVELS.map(([c, n]) => `<div class="stat"><b>${u.s[c].pct}%</b><span>${n}: ${u.s[c].w}/${WORDS(c)} so'z · ${u.s[c].x}/${POINTS(c)} ball · ${u.s[c].n} urinish · ${u.s[c].s} marta javob ko'rdi</span></div>`).join('')}
       <div class="stat"><b>${u.s.all.pct}%</b><span>Umumiy</span></div></div>
+    <div class="cards"><div class="stat"><b>🧩 ${Object.keys(u.g.cx || {}).length}/${COLN}</b><span>Collocations: test ishlangan mavzular${Object.keys(u.g.cx || {}).length ? ' · o\'rtacha ' + Math.round(Object.values(u.g.cx).reduce((s, x) => s + (x.b || 0), 0) / Object.keys(u.g.cx).length * 10) + '%' : ''}</span></div></div>
     <div class="cards"><div class="stat"><b>💎 ${u.g.xp}</b><span>Jami XP · bu hafta ${weekXP(u.g)}</span></div><div class="stat"><b>🔥 ${streakOf(u.g)}</b><span>kun ketma-ket</span></div>
       <div class="stat"><b>🎮 ${u.g.ls || 0}</b><span>o'yin darsi o'tilgan</span></div><div class="stat"><b>⏱️ ${u.g.sp || 0}</b><span>tezlik rekordi · ${Object.keys(u.g.rv || {}).length} so'z takrorlashda</span></div></div>
     ${LEVELS.map(([c, n]) => `<h3 style="margin:14px 0 0">${n}</h3><div class="ugrid">${ALL[c].units.map(un => {
