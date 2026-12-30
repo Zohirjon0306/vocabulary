@@ -780,7 +780,8 @@ function mkQ(t, lv, n, i) {
   }
   return q;
 }
-const fits = (t, w) => t === 'gap' || t === 'gapt' ? !!gapSplit(w.en) : t === 'fill' ? !!findIn(base(w.en), w.ex)
+// 'pic' only for words whose picture clearly shows the word (w.pk), so the answer can be found from the picture
+const fits = (t, w) => t === 'pic' ? !!w.pk : t === 'gap' || t === 'gapt' ? !!gapSplit(w.en) : t === 'fill' ? !!findIn(base(w.en), w.ex)
   : t === 'tiles' ? /^[A-Za-z]{2,11}$/.test(base(w.en)) : true;
 const PLAN = [
   ['pic', 'tr', 'listen', 'rev', 'match', 'pic', 'tr', 'listen', 'rev', 'fill'],
