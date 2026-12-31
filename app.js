@@ -126,16 +126,17 @@ const loadVoices = () => {
 try { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; } catch (e) {}
 const SAY = { read: 'reed' };
 const gt = t => 'https://translate.google.com/?sl=en&tl=' + LANG + '&text=' + encodeURIComponent(t) + '&op=translate';
-function speak(text, slow) {
+function speak(text, slow, onend) {
   text = SAY[text] || text;
   try {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text), v = bestVoice();
+    if (onend) { let fired = false; const f = () => { if (!fired) { fired = true; onend(); } }; u.onend = f; u.onerror = f; setTimeout(f, 1500 + text.length * 120); }
     if (!v && !speak.warned) { speak.warned = true; toast(T("Bu brauzerda inglizcha ovoz yo'q — talaffuz noto'g'ri chiqadi. Saytni Google Chrome yoki Microsoft Edge'da oching.", 'В этом браузере нет английского голоса — произношение будет неверным. Откройте сайт в Google Chrome или Microsoft Edge.')); }
     u.lang = v ? v.lang : 'en-US'; if (v) u.voice = v;
     u.rate = slow || L.slow ? 0.6 : 0.9;
     speechSynthesis.speak(u);
-  } catch (e) {}
+  } catch (e) { if (onend) setTimeout(onend, 300); }
 }
 function voiceOptions() {
   const list = enVoices(), cur = bestVoice();
@@ -182,6 +183,8 @@ function route() {
   else if (h === '#me') { view.page = 'me'; }
   else if (h === '#col') { view.page = 'col'; }
   else if (/^#col-\d+$/.test(h)) { view.page = 'colt'; view.ct = Math.min(COLN, Math.max(1, +h.slice(5))); }
+  else if (h === '#speak') { view.page = 'speak'; }
+  else if (/^#speak-\d+$/.test(h)) { const n = Math.min(SPN, Math.max(1, +h.slice(7))); if (view.page !== 'speakt' || view.sp !== n) { view.stab = 'ph'; view.rp = null; view.heard = {}; } view.page = 'speakt'; view.sp = n; }
   else if (am) { view.page = 'admin'; admin.tab = am[1] || 'students'; }
   else if (m) {
     const lv = m[1] || 'b', n = Math.min(UNITS(lv), Math.max(1, +m[2]));
@@ -204,7 +207,7 @@ function render() {
   }
   if (view.page !== 'play') { clearInterval(startPlay.timer); G = null; }
   if (view.page === 'play') { app.innerHTML = playPage(); return; }
-  app.innerHTML = shell(view.page === 'unit' ? unitPage() : view.page === 'game' ? gamePage() : view.page === 'board' ? boardPage() : view.page === 'me' ? mePage() : view.page === 'col' ? colPage() : view.page === 'colt' ? colTopicPage(view.ct) : homePage());
+  app.innerHTML = shell(view.page === 'unit' ? unitPage() : view.page === 'game' ? gamePage() : view.page === 'board' ? boardPage() : view.page === 'me' ? mePage() : view.page === 'col' ? colPage() : view.page === 'colt' ? colTopicPage(view.ct) : view.page === 'speak' ? speakPage() : view.page === 'speakt' ? speakLessonPage(view.sp) : homePage());
   const q = $('#q'); if (q) q.addEventListener('input', () => { $('#res').innerHTML = search(q.value); });
   const cq = $('#cq'); if (cq) cq.addEventListener('input', () => { $('#cres').innerHTML = colSearch(cq.value); });
 }
@@ -266,7 +269,7 @@ const installBanner = () => canInstall() && !installHidden() ? `<div class="iban
 // ----- navigation: left sidebar (computer) + bottom tab bar (phone) -----
 function navActive() {
   const p = view.page;
-  return p === 'unit' || p === 'home' ? 'home' : p === 'admin' ? 'admin-' + admin.tab : p === 'colt' ? 'col' : p;
+  return p === 'unit' || p === 'home' ? 'home' : p === 'admin' ? 'admin-' + admin.tab : p === 'colt' ? 'col' : p === 'speakt' ? 'speak' : p;
 }
 function sideNav() {
   const a = navActive(), due = dueWords().length, s = stats(P.learned, P.ex), g = P.g, t = todayXP(g);
@@ -276,6 +279,7 @@ function sideNav() {
     <a class="sbrand" href="#level-${LV}">📘 <span>${esc(CFG.title || 'English Vocabulary')}</span></a>
     <a class="si${on('home')}" href="#level-${LV}"><i>🏠</i>${T('Unitlar', 'Юниты')}</a>
     <a class="si${on('col')}" href="#col"><i>🧩</i>Collocations</a>
+    <a class="si${on('speak')}" href="#speak"><i>🎤</i>Speaking</a>
     <a class="si${on('game')}" href="#game"><i>🎮</i>${T("O'yin", 'Игра')}</a>
     <button class="si" data-gact="review"><i>🔁</i>${T('Takrorlash', 'Повторение')}${badge}</button>
     <button class="si" data-gact="speed"><i>⏱️</i>${T("Tezlik o'yini", 'Игра на скорость')}</button>
@@ -509,6 +513,7 @@ function homePage() {
     <div class="stats"><div class="bar"><i style="width:${t / WORDS(LV) * 100}%"></i></div><b>${esc(ALL[LV].name)}: ${t} / ${WORDS(LV)} ${T("so'z o'rganildi", 'слов выучено')}</b></div>
   </div></header>
   <main class="wrap">
+    <a class="gbanner teal" href="#speak"><span class="gb-ic">🎤</span><span><b>Speaking</b><small>${T("Noldan gapirishgacha: 24 dars, mikrofon bilan mashq", 'С нуля до разговора: 24 урока с микрофоном')}</small></span><span class="gb-st">${spDoneCount()}/${SPN}</span></a>
     <a class="gbanner purple" href="#col"><span class="gb-ic">🧩</span><span><b>Collocations</b><small>${T(`${COLW} ta so'z birikmasi va ibora · ${COLN} mavzu`, `${COLW} словосочетаний и идиом · ${COLN} тем`)}</small></span><span class="gb-st">${COL.units.filter(u => colBest(u.n) != null).length}/${COLN}</span></a>
     <a class="gbanner" href="#game"><span class="gb-ic">🎮</span><span><b>${T("O'yin rejimi", 'Режим игры')}</b><small>${T("Darslar, XP, 🔥 streak va haftalik reyting", 'Уроки, XP, 🔥 серия и рейтинг недели')}</small></span>
       <span class="gb-st">🔥 ${streakOf(P.g)} · ⚡ ${todayXP(P.g)}/${GOAL}</span></a>
@@ -651,6 +656,180 @@ function check(show) {
 }
 
 // =====================================================================
+// ---------- SPEAKING: 24 lessons in 3 stages — phrases (listen + say), role-play dialogue, free answers ----------
+// Progress: P.g.sk = { lessonNo: { p: {i:1} phrases said, d: 1 dialogue done, q: {i:1} questions answered, done: 1, t } }
+const SPK = window.SPK || { stages: [], lessons: [] };
+const SPN = SPK.lessons.length;
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const spRec = n => { P.g.sk = P.g.sk || {}; return P.g.sk[n] = P.g.sk[n] || { p: {}, q: {} }; };
+const spGet = n => ((P.g.sk || {})[n]) || { p: {}, q: {} };
+function spProgress(n) {
+  const L = SPK.lessons[n - 1], r = spGet(n), p = Object.keys(r.p || {}).length, q = Object.keys(r.q || {}).length;
+  const pct = Math.round((Math.min(p, L.ph.length) / L.ph.length * 50) + (r.d ? 25 : 0) + (Math.min(q, L.qs.length) / L.qs.length * 25));
+  return { p, q, d: !!r.d, pct, done: !!r.done };
+}
+const spDoneCount = () => SPK.lessons.filter(l => spGet(l.n).done).length;
+// word-level comparison of what the student said with the target phrase
+const spWords = s => norm(s).replace(/[’']/g, '').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w && w !== 'um' && w !== 'uh');
+function spScore(target, alts) {
+  const tw = spWords(target); if (!tw.length) return { ok: true, pct: 100, heard: alts[0] || '' };
+  let best = { pct: -1, heard: '' };
+  for (const a of alts) {
+    const aw = spWords(a), pool = [...aw]; let hit = 0;
+    for (const w of tw) { const k = pool.findIndex(x => x === w || (w.length > 3 && (x.startsWith(w.slice(0, -1)) || w.startsWith(x)) && Math.abs(x.length - w.length) <= 2)); if (k >= 0) { hit++; pool.splice(k, 1); } }
+    const pct = Math.round(hit / tw.length * 100); if (pct > best.pct) best = { pct, heard: a };
+  }
+  return { ...best, ok: best.pct >= 75 };
+}
+let spListening = null;
+function spListen(onDone, long) {
+  if (!SR) { onDone(null, 'unsupported'); return; }
+  try { spListening && spListening.abort(); } catch (e) {}
+  try { speechSynthesis.cancel(); } catch (e) {}
+  const r = new SR(); let fin = false, got = [];
+  r.lang = 'en-US'; r.interimResults = false; r.maxAlternatives = 5; r.continuous = !!long;
+  const end = (alts, err) => { if (fin) return; fin = true; spListening = null; onDone(alts, err); };
+  r.onresult = e => {
+    if (long) { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) got.push(e.results[i][0].transcript); }
+    else end([...e.results[0]].map(a => a.transcript));
+  };
+  r.onerror = e => end(got.length ? [got.join(' ')] : null, e.error);
+  r.onend = () => end(got.length ? [got.join(' ')] : [], got.length ? null : 'no-speech');
+  spListening = r;
+  try { r.start(); } catch (e) { end(null, 'start'); }
+  if (long) setTimeout(() => { try { r.stop(); } catch (e) {} }, 45000);
+}
+function spMicError(err) {
+  if (err === 'not-allowed' || err === 'service-not-allowed') return T("Mikrofonga ruxsat berilmadi. Brauzer manzil qatoridagi 🔒 belgisini bosib, mikrofonga ruxsat bering.", 'Нет доступа к микрофону. Нажмите 🔒 в адресной строке и разрешите микрофон.');
+  if (err === 'no-speech') return T("Hech narsa eshitilmadi. Mikrofonga yaqinroq va balandroq gapiring.", 'Ничего не слышно. Говорите ближе к микрофону и громче.');
+  if (err === 'network') return T("Ovozni tanish uchun internet kerak.", 'Для распознавания речи нужен интернет.');
+  if (err === 'unsupported') return T("Bu brauzer ovozni tanimaydi. Chrome yoki Edge'da oching, yoki «✔ Aytdim» ni bosing.", 'Этот браузер не распознаёт речь. Откройте Chrome или Edge, или нажмите «✔ Сказал».');
+  return T("Mikrofon ishlamadi. Qayta urinib ko'ring.", 'Микрофон не сработал. Попробуйте ещё раз.');
+}
+function spCheckDone(n) {
+  const L = SPK.lessons[n - 1], r = spRec(n), pr = spProgress(n);
+  r.t = Date.now(); gDirty = true; scheduleSave();
+  if (!r.done && pr.p >= Math.ceil(L.ph.length * 0.8) && pr.d && pr.q >= 2) {
+    r.done = 1; addXP(20);
+    toast(T('🎉 Dars tugadi! +20 XP', '🎉 Урок пройден! +20 XP'));
+  }
+}
+function speakPage() {
+  return `${appbar(`<a class="ib" href="#level-${LV}">← ${T('Unitlar', 'Юниты')}</a><span class="crumb">🎤 Speaking</span>`)}
+  <div class="hero spk"><div class="wrap"><h1>🎤 Speaking</h1>
+    <p>${T("Noldan erkin gapirishgacha: 24 dars, 3 bosqich. Har darsda iboralarni tinglab aytasiz, dialogda rol o'ynaysiz va savollarga o'zingiz javob berasiz.", 'С нуля до свободной речи: 24 урока, 3 этапа. В каждом уроке вы слушаете и повторяете фразы, играете роль в диалоге и отвечаете на вопросы.')}</p>
+    <div class="stats"><div class="bar"><i style="width:${spDoneCount() / SPN * 100}%"></i></div><b>${T(`Tugatilgan darslar: ${spDoneCount()} / ${SPN}`, `Пройдено уроков: ${spDoneCount()} / ${SPN}`)}</b></div></div></div>
+  <main class="wrap">
+    ${SR ? '' : `<p class="warnbox">⚠️ ${T("Bu brauzer ovozingizni tekshira olmaydi. Mikrofon bilan mashq qilish uchun saytni <b>Google Chrome</b> yoki <b>Edge</b>'da oching. Hozircha «✔ Aytdim» tugmasi bilan o'zingiz belgilashingiz mumkin.", 'Этот браузер не умеет проверять речь. Для работы с микрофоном откройте сайт в <b>Google Chrome</b> или <b>Edge</b>. Пока можно отмечать самому кнопкой «✔ Сказал».')}</p>`}
+    ${SPK.stages.map(st => `<h2 class="sth">${st.n}. ${esc(st.en)} <small>${esc(tr(st))}</small></h2>
+      <div class="grid">${SPK.lessons.filter(l => l.st === st.n).map(l => { const pr = spProgress(l.n);
+        return `<a class="tile spk" href="#speak-${l.n}"><span class="no">${l.n}</span><span class="em">${picHTML(l.pic)}</span>
+          <b>${esc(l.en)}</b><small>${esc(tr(l))}</small>
+          <span class="mini"><span class="bar"><i style="width:${pr.pct}%"></i></span><span>${pr.done ? '✅' : pr.pct + '%'}</span></span></a>`; }).join('')}</div>`).join('')}
+    <p class="hint" style="margin:24px 0 40px">${T("Maslahat: har kuni 10–15 daqiqa ovoz chiqarib mashq qiling. Xato qilishdan qo'rqmang: gapirgan sari tilingiz «ochiladi».", 'Совет: занимайтесь вслух по 10–15 минут каждый день. Не бойтесь ошибок: чем больше говорите, тем свободнее становится речь.')}</p>
+  </main>`;
+}
+function speakLessonPage(n) {
+  const L = SPK.lessons[n - 1], r = spGet(n), pr = spProgress(n), tab = view.stab || 'ph';
+  const tabs = [['ph', `🎧 ${T('Iboralar', 'Фразы')} ${Math.min(pr.p, L.ph.length)}/${L.ph.length}`], ['dl', `💬 ${T('Dialog', 'Диалог')} ${pr.d ? '✓' : ''}`], ['qs', `🗣️ ${T('Savollar', 'Вопросы')} ${Math.min(pr.q, L.qs.length)}/${L.qs.length}`]];
+  const selfBtn = (attr) => `<button class="btn sm" ${attr}>✔ ${T('Aytdim', 'Сказал')}</button>`;
+  const mic = (attr, label) => `<button class="mic" ${attr}>🎤 <span>${label || T('Ayting', 'Скажите')}</span></button>`;
+  let body = '';
+  if (tab === 'ph') body = `<p class="hint">${T("1) 🔊 bosib tinglang. 2) 🎤 bosib, iborani baland ovozda ayting. Sayt to'g'ri aytganingizni tekshiradi.", '1) Нажмите 🔊 и послушайте. 2) Нажмите 🎤 и скажите фразу вслух. Сайт проверит произношение.')}</p>
+    <div class="splist">${L.ph.map((p, i) => `<div class="sprow ${r.p && r.p[i] ? 'ok' : ''}" id="sp-p${i}">
+      <div class="spbtns2"><button class="say" data-say="${esc(p.en)}" aria-label="Listen">🔊</button><button class="say slow" data-sayslow="${esc(p.en)}" aria-label="Slow">🐢</button></div>
+      <div class="sptx"><b>${esc(p.en)}</b><small>${esc(tr(p))}</small>${spHeard('sp-h' + i)}</div>
+      <div class="spact">${r.p && r.p[i] ? '<span class="tick">✅</span>' : ''}${mic(`data-spsay="${i}"`)}${SR ? '' : selfBtn(`data-spself="${i}"`)}</div></div>`).join('')}</div>`;
+  else if (tab === 'dl') {
+    const rp = view.rp, hide = !!view.hideB;
+    body = `<p class="hint">${T("Avval dialogni tinglang. Keyin «🎭 Rol o'ynash»ni bosing: A tomonni sayt o'qiydi, <b>B — siz</b>. Qiyinroq bo'lishi uchun B matnini yashiring va faqat tarjimaga qarab gapiring.", 'Сначала прослушайте диалог. Затем нажмите «🎭 Ролевая игра»: реплики A читает сайт, <b>B — вы</b>. Для сложности скройте текст B и говорите по переводу.')}</p>
+      <div class="row" style="margin:10px 0">
+        <button class="btn" data-spact="play">▶ ${T('Tinglash', 'Прослушать')}</button>
+        <button class="btn or" data-spact="rp">🎭 ${rp != null ? T('Qaytadan', 'Заново') : T("Rol o'ynash", 'Ролевая игра')}</button>
+        <label class="chk2"><input type="checkbox" data-spact="hide" ${hide ? 'checked' : ''}> ${T('B matnini yashirish', 'Скрыть текст B')}</label></div>
+      <div class="dlg">${L.dl.map((d, i) => { const cur = rp === i, past = rp != null && i < rp, isB = d.s === 'B';
+        return `<div class="bub ${isB ? 'b' : 'a'} ${cur ? 'cur' : ''} ${past ? 'past' : ''}" id="sp-d${i}"><span class="who">${isB ? T('Siz', 'Вы') : 'A'}</span>
+          <div><b class="${isB && hide && !past ? 'blur' : ''}">${esc(d.en)}</b><small>${esc(tr(d))}</small>
+          ${cur && isB ? `<div class="heard" id="sp-dh"></div><div class="row" style="margin-top:8px">${mic(`data-spdl="${i}"`, T('Endi siz ayting', 'Теперь вы'))}${SR ? '' : selfBtn(`data-spdlself="${i}"`)}<button class="btn sm" data-spdlskip="${i}">${T("O'tkazish", 'Пропустить')} ›</button></div>` : ''}</div>
+          <button class="say sm" data-say="${esc(d.en)}" aria-label="Listen">🔊</button></div>`; }).join('')}</div>
+      ${r.d ? `<p class="okbox">✅ ${T("Dialog bajarildi. Yana mashq qilsangiz bo'ladi!", 'Диалог выполнен. Можно потренироваться ещё!')}</p>` : ''}`;
+  } else body = `<p class="hint">${T("Savolni tinglang va 🎤 bosib o'zingiz javob bering (kamida 1–2 gap). Keyin namunaviy javob bilan solishtiring.", 'Послушайте вопрос, нажмите 🎤 и ответьте сами (хотя бы 1–2 предложения). Затем сравните с образцом.')}</p>
+    ${L.qs.map((q, i) => `<div class="qcard ${r.q && r.q[i] ? 'ok' : ''}"><div class="qhead"><button class="say" data-say="${esc(q.q)}">🔊</button><div><b>${esc(q.q)}</b><small>${esc(tr(q))}</small></div>${r.q && r.q[i] ? '<span class="tick">✅</span>' : ''}</div>
+      ${spHeard('sp-q' + i, true)}
+      <div class="row">${mic(`data-spq="${i}"`, T('Javob berish', 'Ответить'))}${SR ? '' : selfBtn(`data-spqself="${i}"`)}<button class="btn sm" data-spmodel="${i}">💡 ${T('Namunaviy javob', 'Пример ответа')}</button></div>
+      <div class="model" id="sp-m${i}" hidden><button class="say sm" data-say="${esc(q.a)}">🔊</button><i>${esc(q.a)}</i></div></div>`).join('')}`;
+  return `${appbar(`<a class="ib" href="#speak">← Speaking</a><span class="crumb">${n}/${SPN}</span>`)}
+  <div class="uhead spk"><div class="wrap">
+    <a class="ib" href="#speak-${n - 1}" ${n === 1 ? 'hidden' : ''}>‹</a>
+    <h2>${picHTML(L.pic)} ${n}. ${esc(L.en)}<small>${esc(tr(L))} · ${esc(tr(SPK.stages[L.st - 1]))}</small></h2>
+    <a class="ib" href="#speak-${n + 1}" ${n === SPN ? 'hidden' : ''}>›</a></div>
+    <div class="wrap"><div class="spbar"><i style="width:${pr.pct}%"></i></div><small class="sppct">${pr.done ? T('✅ Dars tugatilgan', '✅ Урок пройден') : T(`Darsni tugatish uchun: ${Math.ceil(L.ph.length * 0.8)} ta ibora + dialog + 2 ta savol`, `Чтобы пройти урок: ${Math.ceil(L.ph.length * 0.8)} фраз + диалог + 2 вопроса`)}</small></div></div>
+  <main class="wrap">
+    <div class="tabs sptabs" role="tablist">${tabs.map(([k, l]) => `<button class="tab" data-stab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
+    ${body}
+    <div class="row" style="justify-content:space-between;margin:24px 0 40px">
+      ${n > 1 ? `<a class="btn" href="#speak-${n - 1}">‹ ${esc(SPK.lessons[n - 2].en)}</a>` : '<span></span>'}
+      ${n < SPN ? `<a class="btn" href="#speak-${n + 1}">${esc(SPK.lessons[n].en)} ›</a>` : ''}</div>
+  </main>`;
+}
+// what the student said stays on screen after the page re-renders
+function spSetHeard(id, res, ok) {
+  view.heard = view.heard || {}; view.heard[id] = { res, cls: ok == null ? '' : ok ? ' good' : ' bad' };
+  const el = document.getElementById(id); if (!el) return;
+  el.className = 'heard' + (id.startsWith('sp-q') ? ' big' : '') + view.heard[id].cls;
+  el.innerHTML = res;
+}
+const spHeard = (id, big) => { const h = (view.heard || {})[id]; return `<div class="heard${big ? ' big' : ''}${h ? h.cls : ''}" id="${id}">${h ? h.res : ''}</div>`; };
+function spMicState(btn, on) { if (!btn) return; btn.classList.toggle('on', on); const s = btn.querySelector('span'); if (s) { if (on) { btn.dataset.lbl = s.textContent; s.textContent = T('Tinglayapman…', 'Слушаю…'); } else if (btn.dataset.lbl) s.textContent = btn.dataset.lbl; } }
+// role-play: A lines are spoken by the site, then it stops at each B line for the student
+function spRun(n) {
+  const L = SPK.lessons[n - 1];
+  while (view.rp != null && view.rp < L.dl.length && L.dl[view.rp].s === 'A') {
+    const i = view.rp; render(); $('#sp-d' + i)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    speak(L.dl[i].en, false, () => { if (view.page !== 'speakt' || view.rp !== i) return; view.rp++; spRun(n); });
+    return;
+  }
+  if (view.rp != null && view.rp >= L.dl.length) { view.rp = null; spRec(n).d = 1; spCheckDone(n); toast(T("👏 Dialog tugadi!", '👏 Диалог завершён!')); }
+  render(); if (view.rp != null) $('#sp-d' + view.rp)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+function speakClick(d, t) {
+  if (view.page !== 'speakt') return false;
+  const n = view.sp, L = SPK.lessons[n - 1];
+  if (d.stab) { view.stab = d.stab; view.rp = null; try { speechSynthesis.cancel(); } catch (e) {} render(); return true; }
+  if ('spsay' in d) { const i = +d.spsay, btn = t; spMicState(btn, true);
+    spListen((alts, err) => { spMicState(btn, false);
+      if (!alts || !alts.length) { spSetHeard('sp-h' + i, '⚠️ ' + spMicError(err), false); return; }
+      const s = spScore(L.ph[i].en, alts);
+      spSetHeard('sp-h' + i, `${s.ok ? '✅' : '🔁'} «${esc(s.heard)}» · ${s.pct}% ${s.ok ? T('— barakalla!', '— отлично!') : T("— yana bir bor ayting", '— скажите ещё раз')}`, s.ok);
+      if (s.ok && !(spRec(n).p[i])) { spRec(n).p[i] = 1; spCheckDone(n); render(); }
+    }); return true; }
+  if ('spself' in d) { spRec(n).p[+d.spself] = 1; spCheckDone(n); render(); return true; }
+  if (d.spact === 'play') { view.rp = null; let i = 0; const next = () => { if (view.page !== 'speakt' || i >= L.dl.length) return; const k = i++; document.querySelectorAll('.bub').forEach(b => b.classList.remove('cur')); $('#sp-d' + k)?.classList.add('cur'); speak(L.dl[k].en, false, next); }; render(); next(); return true; }
+  if (d.spact === 'rp') { view.rp = 0; spRun(n); return true; }
+  if (d.spact === 'hide') { view.hideB = t.checked; render(); return true; }
+  if ('spdl' in d) { const i = +d.spdl, btn = t; spMicState(btn, true);
+    spListen((alts, err) => { spMicState(btn, false);
+      if (!alts || !alts.length) { spSetHeard('sp-dh', '⚠️ ' + spMicError(err), false); return; }
+      const s = spScore(L.dl[i].en, alts);
+      spSetHeard('sp-dh', `${s.ok ? '✅' : '🔁'} «${esc(s.heard)}» · ${s.pct}%`, s.ok);
+      if (s.ok) setTimeout(() => { if (view.rp === i) { view.rp++; spRun(n); } }, 900);
+    }); return true; }
+  if ('spdlself' in d || 'spdlskip' in d) { const i = +(d.spdlself ?? d.spdlskip); if (view.rp === i) { view.rp++; spRun(n); } return true; }
+  if ('spq' in d) { const i = +d.spq, btn = t; spMicState(btn, true);
+    spSetHeard('sp-q' + i, T("🎙 Gapiring… tugatgach biroz jim turing.", '🎙 Говорите… в конце сделайте паузу.'), null);
+    spListen((alts, err) => { spMicState(btn, false);
+      const txt = alts && alts[0] ? alts[0].trim() : '';
+      if (!txt) { spSetHeard('sp-q' + i, '⚠️ ' + spMicError(err), false); return; }
+      const words = spWords(txt).length, ok = words >= 4;
+      spSetHeard('sp-q' + i, `${ok ? '✅' : '🔁'} «${esc(txt)}»<br><small>${words} ${T("ta so'z", 'слов')}${ok ? '' : ' — ' + T("to'liqroq javob bering (kamida 4–5 so'z)", 'ответьте полнее (хотя бы 4–5 слов)')}</small>`, ok);
+      if (ok && !spRec(n).q[i]) { spRec(n).q[i] = 1; spCheckDone(n); render(); }
+    }, true); return true; }
+  if ('spqself' in d) { spRec(n).q[+d.spqself] = 1; spCheckDone(n); render(); return true; }
+  if ('spmodel' in d) { const m = $('#sp-m' + d.spmodel); if (m) m.hidden = !m.hidden; return true; }
+  return false;
+}
+
+// =====================================================================
 // ---------- COLLOCATIONS: 27 topics, list + 🔊, test (10 questions), game level 'c' ----------
 // Results: P.g.cx = { topicNo: { b: best /10, n: tests taken, t: time } }. Game stars live in P.g.c['c'+n] like other levels.
 const COL = window.COL || { name: 'Collocations', units: [] };
@@ -658,6 +837,9 @@ ALL.c = COL;
 const COLN = COL.units.length, COLW = COL.units.reduce((s, u) => s + u.words.length, 0);
 const colBest = n => ((P.g.cx || {})[n] || {}).b;
 function colPage() {
+  if (!COLN) return `${appbar(`<a class="ib" href="#level-${LV}">← ${T('Unitlar', 'Юниты')}</a><span class="crumb">🧩 Collocations</span>`)}
+    <main class="wrap"><p class="empty">${T("Kolokatsiyalar yuklanmadi — eski fayl ochilib qolgan. Sahifani yangilang (Ctrl+F5 yoki brauzerni yopib qayta oching).", 'Коллокации не загрузились — открыт старый файл. Обновите страницу (Ctrl+F5 или перезапустите браузер).')}</p>
+    <p style="text-align:center"><button class="btn or" data-act="hardreload">↻ ${T('Yangilash', 'Обновить')}</button></p></main>`;
   const done = COL.units.filter(u => colBest(u.n) != null).length;
   return `${appbar(`<a class="ib" href="#level-${LV}">← ${T('Unitlar', 'Юниты')}</a><span class="crumb">🧩 Collocations</span>`)}
   <div class="hero col"><div class="wrap"><h1>🧩 Collocations</h1>
@@ -1165,7 +1347,8 @@ function studentDetail(uid) {
     <h2>${esc(u.lastName)} ${esc(u.firstName)}</h2><p class="hint">${esc(shownLogin(u.email))} · ro'yxatdan o'tgan: ${fmtDate(u.createdAt)} · oxirgi kirish: ${fmtTime(u.lastLogin)} · kirishlar: ${u.loginCount || 0}</p>
     <div class="cards">${LEVELS.map(([c, n]) => `<div class="stat"><b>${u.s[c].pct}%</b><span>${n}: ${u.s[c].w}/${WORDS(c)} so'z · ${u.s[c].x}/${POINTS(c)} ball · ${u.s[c].n} urinish · ${u.s[c].s} marta javob ko'rdi</span></div>`).join('')}
       <div class="stat"><b>${u.s.all.pct}%</b><span>Umumiy</span></div></div>
-    <div class="cards"><div class="stat"><b>🧩 ${Object.keys(u.g.cx || {}).length}/${COLN}</b><span>Collocations: test ishlangan mavzular${Object.keys(u.g.cx || {}).length ? ' · o\'rtacha ' + Math.round(Object.values(u.g.cx).reduce((s, x) => s + (x.b || 0), 0) / Object.keys(u.g.cx).length * 10) + '%' : ''}</span></div></div>
+    <div class="cards"><div class="stat"><b>🎤 ${Object.values(u.g.sk || {}).filter(x => x.done).length}/${SPN}</b><span>Speaking: tugatilgan darslar${Object.keys(u.g.sk || {}).length ? ' · boshlangan ' + Object.keys(u.g.sk).length : ''}</span></div>
+      <div class="stat"><b>🧩 ${Object.keys(u.g.cx || {}).length}/${COLN}</b><span>Collocations: test ishlangan mavzular${Object.keys(u.g.cx || {}).length ? ' · o\'rtacha ' + Math.round(Object.values(u.g.cx).reduce((s, x) => s + (x.b || 0), 0) / Object.keys(u.g.cx).length * 10) + '%' : ''}</span></div></div>
     <div class="cards"><div class="stat"><b>💎 ${u.g.xp}</b><span>Jami XP · bu hafta ${weekXP(u.g)}</span></div><div class="stat"><b>🔥 ${streakOf(u.g)}</b><span>kun ketma-ket</span></div>
       <div class="stat"><b>🎮 ${u.g.ls || 0}</b><span>o'yin darsi o'tilgan</span></div><div class="stat"><b>⏱️ ${u.g.sp || 0}</b><span>tezlik rekordi · ${Object.keys(u.g.rv || {}).length} so'z takrorlashda</span></div></div>
     ${LEVELS.map(([c, n]) => `<h3 style="margin:14px 0 0">${n}</h3><div class="ugrid">${ALL[c].units.map(un => {
@@ -1219,6 +1402,7 @@ function downloadCSV() {
 // ---------- events ----------
 document.addEventListener('submit', e => { e.preventDefault(); onSubmit(e.target); });
 document.addEventListener('change', e => {
+  if (e.target.matches('[data-spact=hide]')) { view.hideB = e.target.checked; render(); return; }
   if (e.target.matches('[data-act=showpass]')) e.target.closest('form').querySelectorAll('input[name^=pass],input[name^=new],input[name=old]').forEach(i => i.type = e.target.checked ? 'text' : 'password');
 });
 document.addEventListener('input', e => { if (e.target.id === 'aq') { admin.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#aq'); n.focus(); n.setSelectionRange(pos, pos); } });
@@ -1233,6 +1417,7 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('button,a,tr[data-student]'); if (!t) return;
   const d = t.dataset;
   if (d.student) { studentDetail(d.student); return; }
+  if (speakClick(d, t)) return;
   if (gameClick(d, t)) return;
   if (d.lang) { setLang(d.lang); $('.menu')?.remove(); render(); if (!$('#modal').hidden) openSettings(); return; }
   if (d.auth) {
@@ -1257,6 +1442,7 @@ document.addEventListener('click', async e => {
     case 'menu': toggleMenu(t); break;
     case 'settings': $('.menu')?.remove(); openSettings(); break;
     case 'install': doInstall(); break;
+    case 'hardreload': (async () => { try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); const rs = await navigator.serviceWorker?.getRegistrations?.() || []; await Promise.all(rs.map(r => r.update())); } catch (x) {} location.reload(); })(); break;
     case 'copylink': {
       const url = location.origin + location.pathname;
       try { await navigator.clipboard.writeText(url); toast(T('✅ Havola nusxalandi. Endi Chrome\'ni ochib, manzil qatoriga qo\'ying.', '✅ Ссылка скопирована. Откройте Chrome и вставьте в адресную строку.')); }

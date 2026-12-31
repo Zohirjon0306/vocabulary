@@ -461,3 +461,53 @@ body:has(.play) .toast:not(.on){transform:translateX(-50%) translateY(-220px)}
 .say.sm{width:34px;height:32px;font-size:15px;flex:none}
 .uhead.col a.ib{color:#fff;text-decoration:none}
 @media (max-width:600px){ .clist{grid-template-columns:1fr} }
+/* ===== v9: Speaking ===== */
+.gbanner.teal{background:linear-gradient(135deg,#14b8a6,#0f766e);box-shadow:0 4px 0 #115e59}
+.gbanner.teal:active{box-shadow:0 1px 0 #115e59}
+.hero.spk,.uhead.spk{background:linear-gradient(135deg,#14b8a6,#0f766e)}
+.hero.spk h1{font-size:clamp(26px,5vw,40px)}
+.uhead.spk a.ib{color:#fff;text-decoration:none}
+.sth{margin:26px 0 10px;font-size:20px}.sth small{color:var(--muted);font-size:14px;font-weight:700;margin-left:6px}
+.tile.spk{color:inherit;text-decoration:none}.tile.spk .no{background:#0f766e}
+.tile.spk .mini .bar{flex:1;height:7px;border-radius:99px;background:var(--line);overflow:hidden;margin-right:8px}
+.tile.spk .mini .bar i{display:block;height:100%;background:#14b8a6}
+.warnbox{background:var(--badbg);border:2px solid var(--bad);border-radius:14px;padding:12px 14px;margin:16px 0}
+.okbox{background:var(--okbg);border:2px solid var(--ok);border-radius:14px;padding:10px 14px;margin:14px 0;font-weight:700}
+.spbar{height:10px;border-radius:99px;background:rgba(255,255,255,.3);overflow:hidden;margin-top:10px}
+.spbar i{display:block;height:100%;background:#fff;border-radius:99px}
+.sppct{color:#fff;opacity:.9;font-weight:700;display:block;margin:6px 0 4px}
+.splist{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.sprow{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;background:var(--paper);border:2px solid var(--line);border-radius:16px;padding:12px 14px}
+.sprow.ok{border-color:var(--ok)}
+.spbtns2{display:flex;gap:6px}.spbtns2 .say{width:46px;height:44px;font-size:18px}
+.sptx b{font-size:18px;display:block}.sptx small{color:var(--muted);font-weight:700}
+.spact{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.tick{font-size:20px}
+.mic{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:99px;padding:10px 16px;font-weight:900;font-size:15px;color:#fff;background:#0f766e;box-shadow:0 4px 0 #115e59;cursor:pointer}
+.mic:active{transform:translateY(3px);box-shadow:0 1px 0 #115e59}
+.mic.on{background:#ef4444;box-shadow:0 4px 0 #991b1b;animation:micpulse 1s infinite}
+@keyframes micpulse{50%{transform:scale(1.06)}}
+.heard{font-size:14px;margin-top:4px;color:var(--muted)}.heard:empty{display:none}
+.heard.good{color:var(--ok);font-weight:800}.heard.bad{color:var(--bad);font-weight:700}
+.heard.big{font-size:15.5px;background:var(--bg);border-radius:12px;padding:8px 12px;margin:10px 0}
+.chk2{display:inline-flex;align-items:center;gap:8px;font-weight:700;cursor:pointer}.chk2 input{width:18px;height:18px;accent-color:#0f766e}
+.dlg{display:flex;flex-direction:column;gap:10px;margin:12px 0}
+.bub{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start;max-width:85%;padding:10px 14px;border-radius:18px;border:2px solid var(--line);background:var(--paper)}
+.bub.b{align-self:flex-end;background:light-dark(#e6fffa,#0d3b36);border-color:#5eead4}
+.bub .who{font-weight:900;font-size:12px;background:var(--line);border-radius:99px;padding:2px 8px;margin-top:3px}
+.bub.b .who{background:#0f766e;color:#fff}
+.bub b{display:block;font-size:16.5px}.bub small{color:var(--muted);font-weight:600}
+.bub.cur{outline:3px solid #f59e0b;outline-offset:2px}
+.bub.past{opacity:.75}
+.blur{filter:blur(6px);user-select:none}
+.qcard{background:var(--paper);border:2px solid var(--line);border-radius:16px;padding:14px;margin:12px 0}
+.qcard.ok{border-color:var(--ok)}
+.qhead{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center}
+.qhead b{font-size:17px;display:block}.qhead small{color:var(--muted);font-weight:700}
+.qcard .row{margin-top:8px;flex-wrap:wrap}
+.model{display:flex;gap:10px;align-items:flex-start;margin-top:10px;padding:10px 12px;border-left:4px solid #14b8a6;background:var(--bg);border-radius:8px;line-height:1.6}
+@media (max-width:600px){
+  .sprow{grid-template-columns:auto 1fr}.spact{grid-column:1/-1;justify-content:flex-start}
+  .bub{max-width:100%}
+}
+@media (max-width:600px){ .sptabs .tab{white-space:normal;font-size:12.5px;padding:8px 4px;line-height:1.2;min-height:46px} }
