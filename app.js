@@ -138,26 +138,56 @@ function speak(text, slow, onend) {
     speechSynthesis.speak(u);
   } catch (e) { if (onend) setTimeout(onend, 300); }
 }
-// ----- sound effects (Duolingo-style), made with Web Audio — no files to download -----
-let actx = null;
+// ----- sound effects (Duolingo-style), synthesised with Web Audio — no files to download -----
+let actx = null, sfxBus = null, okRun = 0;
+function sfxInit() {
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  const comp = actx.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 4;
+  const master = actx.createGain(); master.gain.value = 0.9;
+  // small "room": a short reverb made from decaying noise, mixed in softly
+  const len = Math.floor(actx.sampleRate * 0.9), ir = actx.createBuffer(2, len, actx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+  const verb = actx.createConvolver(); verb.buffer = ir; const wet = actx.createGain(); wet.gain.value = 0.22;
+  const dry = actx.createGain(); dry.gain.value = 1;
+  dry.connect(comp); dry.connect(verb); verb.connect(wet).connect(comp); comp.connect(master).connect(actx.destination);
+  sfxBus = dry;
+}
+// a bell / marimba-like note: a few partials that fade at different speeds
+function note(f, at, dur = 0.5, vol = 0.22, kind = 'bell') {
+  const t = actx.currentTime + 0.02 + at;
+  const parts = kind === 'bell' ? [[1, 1, 1], [2, 0.42, 0.55], [3, 0.16, 0.35], [4.2, 0.08, 0.2]]
+    : kind === 'soft' ? [[1, 1, 1], [2, 0.18, 0.5]]
+    : [[1, 1, 1], [3, 0.12, 0.4]]; // 'wood'
+  parts.forEach(([m, g, d]) => {
+    const o = actx.createOscillator(), v = actx.createGain();
+    o.type = kind === 'wood' && m === 1 ? 'triangle' : 'sine'; o.frequency.setValueAtTime(f * m, t);
+    if (kind === 'wood') o.frequency.exponentialRampToValueAtTime(f * m * 0.94, t + dur);
+    v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(vol * g, t + 0.008);
+    v.gain.exponentialRampToValueAtTime(0.0001, t + dur * d);
+    o.connect(v).connect(sfxBus); o.start(t); o.stop(t + dur * d + 0.05);
+  });
+}
 function sfx(kind) {
   if (L.sfx === false) return;
   try {
-    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (!actx) sfxInit();
     if (actx.state === 'suspended') actx.resume();
-    const t0 = actx.currentTime + 0.01;
-    const tone = (f, at, dur, type = 'sine', vol = 0.18, f2) => {
-      const o = actx.createOscillator(), g = actx.createGain();
-      o.type = type; o.frequency.setValueAtTime(f, t0 + at); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t0 + at + dur);
-      g.gain.setValueAtTime(0.0001, t0 + at); g.gain.exponentialRampToValueAtTime(vol, t0 + at + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dur);
-      o.connect(g).connect(actx.destination); o.start(t0 + at); o.stop(t0 + at + dur + 0.02);
-    };
-    if (kind === 'ok') { tone(880, 0, 0.12, 'triangle', 0.2); tone(1318.5, 0.09, 0.28, 'triangle', 0.2); tone(2637, 0.09, 0.2, 'sine', 0.04); }
-    else if (kind === 'bad') { tone(220, 0, 0.16, 'square', 0.07, 196); tone(164.8, 0.14, 0.26, 'square', 0.07, 146.8); }
-    else if (kind === 'done') { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, i * 0.11, 0.22, 'triangle', 0.18)); tone(1568, 0.46, 0.5, 'sine', 0.1); }
-    else if (kind === 'fail') { tone(392, 0, 0.2, 'triangle', 0.14); tone(311.1, 0.18, 0.2, 'triangle', 0.14); tone(233.1, 0.36, 0.45, 'triangle', 0.14); }
-    else if (kind === 'tap') tone(660, 0, 0.05, 'sine', 0.06);
+    if (kind === 'ok') {
+      // bright rising "ding-ding!"; each correct answer in a row lifts it a little (up to 4 steps)
+      const k = Math.pow(2, Math.min(okRun, 4) * 2 / 12); okRun++;
+      note(1046.5 * k, 0, 0.35, 0.2); note(1568 * k, 0.085, 0.7, 0.22); note(2093 * k, 0.085, 0.5, 0.06, 'soft');
+    } else if (kind === 'bad') {
+      okRun = 0; // soft, low "bonk-bonk" — clear but not harsh
+      note(311, 0, 0.3, 0.26, 'wood'); note(233, 0.13, 0.45, 0.26, 'wood');
+    } else if (kind === 'done') {
+      okRun = 0; // cheerful fanfare: rising arpeggio, then a shimmering chord
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => note(f, i * 0.09, 0.5, 0.18));
+      [1046.5, 1318.5, 1568, 2093].forEach(f => note(f, 0.42, 1.4, 0.11));
+      [2637, 3136, 3951].forEach((f, i) => note(f, 0.55 + i * 0.07, 0.6, 0.04, 'soft'));
+    } else if (kind === 'fail') {
+      okRun = 0; // gentle "wah-wah-waaah"
+      [392, 370, 349.2].forEach((f, i) => note(f, i * 0.22, 0.5, 0.18, 'soft')); note(293.7, 0.66, 1.1, 0.2, 'soft');
+    } else if (kind === 'tap') note(880, 0, 0.12, 0.08, 'soft');
   } catch (e) {}
 }
 function voiceOptions() {
@@ -219,18 +249,26 @@ function route() {
 addEventListener('hashchange', route);
 
 // ---------- rendering ----------
+const TH = { speak: 'spk', speakt: 'spk', col: 'col', colt: 'col', game: 'game', board: 'game' };
+const THC = { spk: '#0f766e', col: '#6d28d9', game: '#3aa002' };
+function setTheme() {
+  const th = TH[view.page] || '';
+  if (th) document.body.dataset.th = th; else delete document.body.dataset.th;
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = THC[th] || '#f26b1d';
+}
 function render() {
-  const app = $('#app');
+  const app = $('#app'); delete document.body.dataset.th;
   if (!backend) { app.innerHTML = `<p class="empty">${T('Yuklanmoqda…', 'Загрузка…')}</p>`; return; }
   if (!me) { app.innerHTML = authPage(); return; }
   if (!me.profile) { app.innerHTML = profilePage(); return; }
   if (view.page === 'admin') {
     if (!isAdmin()) { location.hash = ''; return; }
-    app.innerHTML = shell(adminPage()); if (!admin.users && !admin.loading) loadAdmin(); return;
+    delete document.body.dataset.th; app.innerHTML = shell(adminPage()); if (!admin.users && !admin.loading) loadAdmin(); return;
   }
   if (view.page !== 'play') { clearInterval(startPlay.timer); G = null; }
-  if (view.page === 'play') { app.innerHTML = playPage(); return; }
+  if (view.page === 'play') { delete document.body.dataset.th; app.innerHTML = playPage(); return; }
   app.innerHTML = shell(view.page === 'unit' ? unitPage() : view.page === 'game' ? gamePage() : view.page === 'board' ? boardPage() : view.page === 'me' ? mePage() : view.page === 'col' ? colPage() : view.page === 'colt' ? colTopicPage(view.ct) : view.page === 'speak' ? speakPage() : view.page === 'speakt' ? speakLessonPage(view.sp) : homePage());
+  setTheme();
   const q = $('#q'); if (q) q.addEventListener('input', () => { $('#res').innerHTML = search(q.value); });
   const cq = $('#cq'); if (cq) cq.addEventListener('input', () => { $('#cres').innerHTML = colSearch(cq.value); });
 }
@@ -1033,6 +1071,7 @@ function makeLesson(lv, n, fixed) {
   return qs;
 }
 function startPlay(mode, n, lv = GLV) {
+  okRun = 0;
   const base0 = { mode, lv, n, hearts: 3, done: 0, correct: 0, wrong: 0, res: null, seen: new Set() };
   if (mode === 'lesson') { if (!unlocked(n, lv)) { toast(T("Avval oldingi darsni tugating 🔒", 'Сначала пройдите предыдущий урок 🔒')); return; } G = { ...base0, queue: makeLesson(lv, n) }; }
   else if (mode === 'ctest') G = { ...base0, lv: 'c', queue: makeLesson('c', n, CTEST) };

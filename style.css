@@ -511,3 +511,15 @@ body:has(.play) .toast:not(.on){transform:translateX(-50%) translateY(-220px)}
   .bub{max-width:100%}
 }
 @media (max-width:600px){ .sptabs .tab{white-space:normal;font-size:12.5px;padding:8px 4px;line-height:1.2;min-height:46px} }
+
+/* ----- section colours: the top bar and the active menu item follow the section ----- */
+.appbar{transition:background .25s}
+body[data-th=spk] .appbar{background:linear-gradient(135deg,#14b8a6,#0f766e)}
+body[data-th=col] .appbar{background:linear-gradient(135deg,#8b5cf6,#6d28d9)}
+body[data-th=game] .appbar{background:linear-gradient(135deg,#58cc02,#3aa002)}
+body[data-th=spk]{--th:#0f766e;--th2:light-dark(#ccfbf1,#134e4a);--th3:light-dark(#f0fdfa,#0f2e2b)}
+body[data-th=col]{--th:#6d28d9;--th2:light-dark(#e9d5ff,#3b1d6e);--th3:light-dark(#f5f3ff,#24163f)}
+body[data-th=game]{--th:#3aa002;--th2:light-dark(#d9f7be,#23470a);--th3:light-dark(#f2fde8,#162b07)}
+body[data-th] .si.on{background:var(--th3);border-color:var(--th2);color:var(--th)}
+body[data-th] .tb.on{color:var(--th);background:var(--th3)}
+body[data-th] .hero.spk,body[data-th] .hero.col{margin-top:0}
