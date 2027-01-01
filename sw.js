@@ -1,7 +1,7 @@
 // Service worker: lets the site install as an app and open fast / offline.
 // Site files: network first (so GitHub updates arrive), cached copy if the network is slow (>2.5 s) or offline.
 // Firebase SDK, fonts, flag pictures: cached once. Login and progress requests are never cached.
-const CACHE = 'ev-v13';   // change together with the ?v= numbers in index.html
+const CACHE = 'ev-v15';   // change together with the ?v= numbers in index.html
 const CORE = ['./', 'index.html', 'style.css?v=12', 'app.js?v=12', 'backend.js', 'config.js', 'data.js?v=12', 'manifest.webmanifest', 'icon-192.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).catch(() => {}).then(() => self.skipWaiting()));

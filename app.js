@@ -173,9 +173,8 @@ function sfx(kind) {
     if (!actx) sfxInit();
     if (actx.state === 'suspended') actx.resume();
     if (kind === 'ok') {
-      // bright rising "ding-ding!"; each correct answer in a row lifts it a little (up to 4 steps)
-      const k = Math.pow(2, Math.min(okRun, 4) * 2 / 12); okRun++;
-      note(1046.5 * k, 0, 0.35, 0.2); note(1568 * k, 0.085, 0.7, 0.22); note(2093 * k, 0.085, 0.5, 0.06, 'soft');
+      // bright "ding-ding!" — always the same
+      note(1046.5, 0, 0.35, 0.2); note(1568, 0.085, 0.7, 0.22); note(2093, 0.085, 0.5, 0.06, 'soft');
     } else if (kind === 'bad') {
       okRun = 0; // soft, low "bonk-bonk" — clear but not harsh
       note(311, 0, 0.3, 0.26, 'wood'); note(233, 0.13, 0.45, 0.26, 'wood');
@@ -1070,9 +1069,10 @@ function makeLesson(lv, n, fixed) {
   }
   return qs;
 }
+const HEARTS = 5; // lives in a game lesson
 function startPlay(mode, n, lv = GLV) {
   okRun = 0;
-  const base0 = { mode, lv, n, hearts: 3, done: 0, correct: 0, wrong: 0, res: null, seen: new Set() };
+  const base0 = { mode, lv, n, hearts: HEARTS, done: 0, correct: 0, wrong: 0, res: null, seen: new Set() };
   if (mode === 'lesson') { if (!unlocked(n, lv)) { toast(T("Avval oldingi darsni tugating 🔒", 'Сначала пройдите предыдущий урок 🔒')); return; } G = { ...base0, queue: makeLesson(lv, n) }; }
   else if (mode === 'ctest') G = { ...base0, lv: 'c', queue: makeLesson('c', n, CTEST) };
   else if (mode === 'review') {
@@ -1126,7 +1126,7 @@ function finishPlay() {
   let xp, note = '';
   const acc = Math.round(G.correct / Math.max(1, G.correct + G.wrong) * 100), d = dayNo();
   if (G.mode === 'lesson') {
-    const k = bkey(G.n, G.lv), c = P.g.c[k] || 0, perfect = G.hearts === 3;
+    const k = bkey(G.n, G.lv), c = P.g.c[k] || 0, perfect = G.hearts === HEARTS;
     P.g.lx = P.g.lx || {}; const played = todayCount(P.g.lx[k]);
     if (c === 0) xp = 15 + (perfect ? 5 : 0);
     else if (c < 3) xp = 10 + (perfect ? 5 : 0);
@@ -1272,7 +1272,7 @@ function playPage() {
       (G.mode === 'lesson' ? `${'★'.repeat(crowns(G.n, G.lv))}${'☆'.repeat(3 - crowns(G.n, G.lv))}` : '') + (G.res.note ? `<small class="rwarn">${esc(G.res.note)}</small>` : ''));
   }
   const q = curQ(), pct = G.done / G.total * 100;
-  const hearts = G.mode === 'lesson' ? `<b class="hearts">${'❤️'.repeat(Math.max(0, G.hearts))}${'🤍'.repeat(3 - Math.max(0, G.hearts))}</b>` : '';
+  const hearts = G.mode === 'lesson' ? `<b class="hearts">${'❤️'.repeat(Math.max(0, G.hearts))}${'🤍'.repeat(HEARTS - Math.max(0, G.hearts))}</b>` : '';
   const u = ALL[q.lv].units[q.n - 1], w = u.words[q.i];
   const foot = G.state === 'ask'
     ? (q.t === 'match' ? `<span class="hint">${T("Inglizcha so'zni, keyin tarjimasini bosing", 'Нажмите английское слово, затем перевод')}</span>` : `<button class="btn or gcheck" data-gact="check">${T('Tekshirish', 'Проверить')}</button>`)
