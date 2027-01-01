@@ -138,6 +138,28 @@ function speak(text, slow, onend) {
     speechSynthesis.speak(u);
   } catch (e) { if (onend) setTimeout(onend, 300); }
 }
+// ----- sound effects (Duolingo-style), made with Web Audio — no files to download -----
+let actx = null;
+function sfx(kind) {
+  if (L.sfx === false) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    const t0 = actx.currentTime + 0.01;
+    const tone = (f, at, dur, type = 'sine', vol = 0.18, f2) => {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = type; o.frequency.setValueAtTime(f, t0 + at); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t0 + at + dur);
+      g.gain.setValueAtTime(0.0001, t0 + at); g.gain.exponentialRampToValueAtTime(vol, t0 + at + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dur);
+      o.connect(g).connect(actx.destination); o.start(t0 + at); o.stop(t0 + at + dur + 0.02);
+    };
+    if (kind === 'ok') { tone(880, 0, 0.12, 'triangle', 0.2); tone(1318.5, 0.09, 0.28, 'triangle', 0.2); tone(2637, 0.09, 0.2, 'sine', 0.04); }
+    else if (kind === 'bad') { tone(220, 0, 0.16, 'square', 0.07, 196); tone(164.8, 0.14, 0.26, 'square', 0.07, 146.8); }
+    else if (kind === 'done') { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, i * 0.11, 0.22, 'triangle', 0.18)); tone(1568, 0.46, 0.5, 'sine', 0.1); }
+    else if (kind === 'fail') { tone(392, 0, 0.2, 'triangle', 0.14); tone(311.1, 0.18, 0.2, 'triangle', 0.14); tone(233.1, 0.36, 0.45, 'triangle', 0.14); }
+    else if (kind === 'tap') tone(660, 0, 0.05, 'sine', 0.06);
+  } catch (e) {}
+}
 function voiceOptions() {
   const list = enVoices(), cur = bestVoice();
   if (!list.length) return `<option>${T('Inglizcha ovoz topilmadi', 'Английский голос не найден')}</option>`;
@@ -563,7 +585,7 @@ function words(u) {
   <div class="${cls}"><table class="w"><thead><tr><th></th><th>English</th>${cols.map(([k, l]) => `<th class="${k}">${l}</th>`).join('')}</tr></thead>
   <tbody>${u.words.map((w, i) => `<tr class="${P.learned[key(u.n, i, LV)] ? 'learned' : ''}">
     <td class="pic">${picHTML(w.pic)}</td>
-    <td class="en"><span class="t">${esc(w.en)}</span><button class="say" data-say="${esc(w.en)}" aria-label="${T('Tinglash', 'Прослушать')}: ${esc(w.en)}">🔊</button><a class="say gt" href="${gt(w.en)}" target="_blank" rel="noopener" aria-label="Google Translate">G</a></td>
+    <td class="en"><span class="t">${esc(w.en)}</span><button class="say" data-say="${esc(w.en)}" aria-label="${T('Tinglash', 'Прослушать')}: ${esc(w.en)}">🔊</button></td>
     ${cols.map(([k]) => cell(k, w)).join('')}</tr>`).join('')}
   </tbody></table></div>`;
 }
@@ -650,6 +672,7 @@ function check(show) {
   $('[data-act=show]')?.removeAttribute('disabled');
   if (counts) {
     e.n = (e.n || 0) + 1; if (e.f == null) e.f = ok; e.b = Math.max(e.b || 0, ok); e.t = Date.now(); scheduleSave();
+    sfx(ok === 15 ? 'done' : ok >= 11 ? 'ok' : 'bad');
     $('#score').textContent = `${ok}/15 ${ok === 15 ? T('🎉 Barakalla!', '🎉 Отлично!') : ok >= 11 ? T('👍 Yaxshi!', '👍 Хорошо!') : T("— yana urinib ko'ring", '— попробуйте ещё раз')}`;
   } else {
     $('#score').textContent = `${ok}/15 · ${T('hisobga olinmadi — yangi variant oling', 'не засчитано — возьмите новый вариант')}`;
@@ -732,7 +755,7 @@ function spCheckDone(n) {
   const L = SPK.lessons[n - 1], r = spRec(n), pr = spProgress(n);
   r.t = Date.now(); gDirty = true; scheduleSave();
   if (!r.done && pr.p >= Math.ceil(L.ph.length * 0.8) && pr.d && pr.q >= 2) {
-    r.done = 1; addXP(20);
+    r.done = 1; addXP(20); setTimeout(() => sfx('done'), 500);
     toast(T('🎉 Dars tugadi! +20 XP', '🎉 Урок пройден! +20 XP'));
   }
 }
@@ -823,7 +846,7 @@ function speakClick(d, t) {
   if ('spsay' in d) { const i = +d.spsay;
     spListen('p' + i, (alts, err) => {
       if (!alts || !alts.length) { spSetHeard('sp-h' + i, '⚠️ ' + spMicError(err), false); return; }
-      const s = spScore(L.ph[i].en, alts);
+      const s = spScore(L.ph[i].en, alts); sfx(s.ok ? 'ok' : 'bad');
       spSetHeard('sp-h' + i, `${s.ok ? '✅' : '🔁'} «${esc(s.heard)}» · ${s.pct}% ${s.ok ? T('— barakalla!', '— отлично!') : T("— yana bir bor ayting", '— скажите ещё раз')}`, s.ok);
       if (s.ok && !(spRec(n).p[i])) { spRec(n).p[i] = 1; spCheckDone(n); render(); }
     }); return true; }
@@ -834,7 +857,7 @@ function speakClick(d, t) {
   if ('spdl' in d) { const i = +d.spdl;
     spListen('d' + i, (alts, err) => {
       if (!alts || !alts.length) { spSetHeard('sp-dh', '⚠️ ' + spMicError(err), false); return; }
-      const s = spScore(L.dl[i].en, alts);
+      const s = spScore(L.dl[i].en, alts); sfx(s.ok ? 'ok' : 'bad');
       spSetHeard('sp-dh', `${s.ok ? '✅' : '🔁'} «${esc(s.heard)}» · ${s.pct}%`, s.ok);
       if (s.ok) setTimeout(() => { if (view.rp === i) { view.rp++; spRun(n); } }, 900);
     }); return true; }
@@ -844,7 +867,7 @@ function speakClick(d, t) {
     spListen('q' + i, (alts, err) => {
       const txt = alts && alts[0] ? alts[0].trim() : '';
       if (!txt) { spSetHeard('sp-q' + i, '⚠️ ' + spMicError(err), false); return; }
-      const words = spWords(txt).length, ok = words >= 4;
+      const words = spWords(txt).length, ok = words >= 4; sfx(ok ? 'ok' : 'bad');
       spSetHeard('sp-q' + i, `${ok ? '✅' : '🔁'} «${esc(txt)}»<br><small>${words} ${T("ta so'z", 'слов')}${ok ? '' : ' — ' + T("to'liqroq javob bering (kamida 4–5 so'z)", 'ответьте полнее (хотя бы 4–5 слов)')}</small>`, ok);
       if (ok && !spRec(n).q[i]) { spRec(n).q[i] = 1; spCheckDone(n); render(); }
     }, true); return true; }
@@ -1045,13 +1068,14 @@ function gCheck() {
     if (G.mode === 'lesson') G.hearts--;
     G.queue.push({ ...q, opts: q.opts && shuffled(q.opts), tiles: q.tiles && shuffled(q.tiles) });
   }
-  speak(q.say); render();
+  if (ok) sfx('ok'); else { sfx('bad'); setTimeout(() => speak(q.say), 650); }
+  render();
 }
 function gNext() {
   if (!G || G.state === 'ask') return;
   if (G.state === 'ok') G.done++;
   G.queue.shift();
-  if (G.mode === 'lesson' && G.hearts <= 0) { G.res = { fail: true }; scheduleSave(); render(); return; }
+  if (G.mode === 'lesson' && G.hearts <= 0) { G.res = { fail: true }; sfx('fail'); scheduleSave(); render(); return; }
   if (!G.queue.length) return finishPlay();
   resetQ(); render(); autoSay();
 }
@@ -1087,7 +1111,7 @@ function finishPlay() {
   } else xp = 2 * Math.max(0, G.total - G.seen.size);   // review: only words answered right the first time
   if (xp) addXP(xp); else { gDirty = true; scheduleSave(); }
   G.res = { xp, acc, note };
-  render();
+  sfx('done'); render();
 }
 // ----- speed game -----
 function nextSpeed() {
@@ -1109,13 +1133,13 @@ function tickSpeed() {
     G.note = used + xp >= SPEED_CAP ? T(`Tezlik o'yinidan bugungi limit: ${SPEED_CAP} XP.`, `Дневной лимит XP в игре на скорость: ${SPEED_CAP}.`) : '';
     if (best) P.g.sp = pts;
     if (xp) addXP(xp); else { gDirty = true; scheduleSave(); }
-    G.res = { xp, best }; render();
+    G.res = { xp, best }; sfx('done'); render();
   }
 }
 function speedAnswer(yes) {
   if (!G || G.mode !== 'speed' || G.res) return;
   const ok = yes === G.cur.ok; if (ok) G.score++; else G.wrong++;
-  G.flash = ok ? 'ok' : 'bad'; nextSpeed(); render();
+  G.flash = ok ? 'ok' : 'bad'; sfx(ok ? 'ok' : 'bad'); nextSpeed(); render();
 }
 
 // ----- pages -----
@@ -1257,8 +1281,8 @@ function gameClick(d, t) {
   if ('gl' in d) { G.ml = +d.gl; G.mbad = null; speak(base(ALL[curQ().lv].units[curQ().n - 1].words[+d.gl].en)); render(); return true; }
   if ('gr' in d) {
     const q = curQ(); if (G.ml == null) return true;
-    if (+d.gr === G.ml) { G.matched.push(G.ml); G.ml = null; G.mbad = null; if (G.matched.length === q.ids.length) { G.state = 'ok'; G.correct++; } }
-    else { G.mbad = [G.ml, +d.gr]; G.wrong++; G.ml = null; }
+    if (+d.gr === G.ml) { G.matched.push(G.ml); G.ml = null; G.mbad = null; if (G.matched.length === q.ids.length) { G.state = 'ok'; G.correct++; sfx('ok'); } else sfx('tap'); }
+    else { G.mbad = [G.ml, +d.gr]; G.wrong++; G.ml = null; sfx('bad'); }
     render(); return true;
   }
   switch (d.gact) {
@@ -1294,11 +1318,12 @@ function openSettings() {
       <button class="chip" data-lang="uz" aria-pressed="${LANG === 'uz'}">O'zbekcha</button><button class="chip" data-lang="ru" aria-pressed="${LANG === 'ru'}">Русский</button></div>
     <div class="sound"><label for="voice">🔊 ${T('Ovoz', 'Голос')}:</label><select id="voice">${voiceOptions()}</select></div>
     <div class="row"><button class="chip" data-act="slow" aria-pressed="${!!L.slow}">🐢 ${T("Sekin o'qish", 'Медленное чтение')}</button>
-      <button class="chip" data-say="Hello! How are you? My name is Ali.">▶ ${T("Sinab ko'rish", 'Проверить')}</button></div>
+      <button class="chip" data-say="Hello! How are you? My name is Ali.">▶ ${T("Sinab ko'rish", 'Проверить')}</button>
+      <button class="chip" data-act="sfx" aria-pressed="${L.sfx !== false}">🔔 ${T('Ovoz effektlari', 'Звуковые эффекты')}</button></div>
     ${enVoices().length ? '' : `<p class="msg err">${T("Bu brauzerda inglizcha ovoz topilmadi, shuning uchun so'zlar boshqa tilda (masalan, ruscha) o'qilyapti. Saytni <b>Google Chrome</b> yoki <b>Microsoft Edge</b>'da oching.",
       'В этом браузере нет английского голоса, поэтому слова читаются с другим акцентом. Откройте сайт в <b>Google Chrome</b> или <b>Microsoft Edge</b>.')}</p>`}
-    <p class="hint">${T("★ — shu qurilmadagi eng tabiiy ovoz. Chrome'da «Google US English» eng yaxshisi. Talaffuz noto'g'ri chiqsa, so'z yonidagi <b style=\"color:var(--blue)\">G</b> tugmasi uni Google Translate'da ochadi.",
-      '★ — самый естественный голос на этом устройстве. В Chrome лучший — «Google US English». Если произношение неверное, кнопка <b style="color:var(--blue)">G</b> рядом со словом откроет его в Google Translate.')}</p>
+    <p class="hint">${T("★ — shu qurilmadagi eng tabiiy ovoz. Chrome'da «Google US English» eng yaxshisi.",
+      '★ — самый естественный голос на этом устройстве. В Chrome лучший — «Google US English».')}</p>
     <div class="rules"><h3 style="margin:16px 0 4px">📖 ${T("O'qilishi qoidalari", 'Правила чтения')}</h3><p class="hint">${T("Amerika talaffuzi, o'zbek lotin harflarida.", 'Американское произношение, русскими буквами.')}</p>
       <dl>${rules.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>
     ${backend.demo ? `<button class="btn sm" data-act="reset-demo">🧪 ${T("Demo ma'lumotlarini tozalash", 'Сбросить демо-данные')}</button>` : ''}
@@ -1485,6 +1510,7 @@ document.addEventListener('click', async e => {
       m.hidden = false; break; }
     case 'close': $('#modal').hidden = true; break;
     case 'slow': L.slow = !L.slow; saveLocal(); t.setAttribute('aria-pressed', L.slow); break;
+    case 'sfx': L.sfx = L.sfx === false; saveLocal(); t.setAttribute('aria-pressed', L.sfx !== false); if (L.sfx) sfx('ok'); break;
     case 'logout': await flush(); try { sessionStorage.removeItem('evb-login'); } catch (x) {} $('.menu')?.remove(); await backend.logout(); break;
     case 'flip': view.flip = !view.flip; t.classList.toggle('flip', view.flip); break;
     case 'shuffle': view.order = [...Array(20).keys()].sort(() => Math.random() - .5); view.card = 0; view.flip = false; render(); break;
