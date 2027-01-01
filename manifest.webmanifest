@@ -1,7 +1,7 @@
 {
-  "name": "English Vocabulary",
-  "short_name": "Vocabulary",
-  "description": "Ingliz tili so'zlarini o'rganing: 4 daraja, 120 unit, 2400 so'z. Talaffuz, mashqlar, o'yin va reyting.",
+  "name": "EnglishUp",
+  "short_name": "EnglishUp",
+  "description": "Ingliz tilini o'rganing va gapiring: so'zlar, kolokatsiyalar, Speaking darslari, o'yin va reyting.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

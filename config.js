@@ -32,5 +32,5 @@ window.APP_CONFIG = {
   emailLanguage: "ru",
 
   // Sayt nomi
-  title: "English Vocabulary"
+  title: "EnglishUp"
 };

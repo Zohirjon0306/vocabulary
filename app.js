@@ -178,6 +178,7 @@ const setLevel = lv => { LV = isWordLv(lv) ? lv : 'b'; GLV = LV; L.level = LV; s
 function route() {
   const h = location.hash;
   const m = h.match(/^#(?:([epi])-)?unit-(\d+)$/), lm = h.match(/^#level-([bepi])$/), am = h.match(/^#admin(?:-(progress|activity))?$/);
+  if (view.page === 'speakt' && !/^#speak-\d+$/.test(h)) spStop();
   if (h === '#game') { if (view.page !== 'play') view.page = 'game'; }
   else if (h === '#board') { view.page = 'board'; board = null; }
   else if (h === '#me') { view.page = 'me'; }
@@ -276,7 +277,7 @@ function sideNav() {
   const on = k => a === k ? ' on' : '';
   const badge = due ? `<em>${due > 99 ? '99+' : due}</em>` : '';
   return `<nav class="side" aria-label="${T('Menyu', 'Меню')}">
-    <a class="sbrand" href="#level-${LV}">📘 <span>${esc(CFG.title || 'English Vocabulary')}</span></a>
+    <a class="sbrand" href="#level-${LV}">📘 <span>${esc(CFG.title || 'EnglishUp')}</span></a>
     <a class="si${on('home')}" href="#level-${LV}"><i>🏠</i>${T('Unitlar', 'Юниты')}</a>
     <a class="si${on('col')}" href="#col"><i>🧩</i>Collocations</a>
     <a class="si${on('speak')}" href="#speak"><i>🎤</i>Speaking</a>
@@ -393,8 +394,8 @@ function authPage() {
       <button class="link" type="button" data-auth="forgot">${T('Parolni unutdingizmi?', 'Забыли пароль?')}</button>
       ${backend.demo ? `<p class="hint">Demo: admin — <b>${esc(ADMINS[0] || 'admin@demo.uz')}</b> / <b>admin123</b>; ${T("o'quvchi", 'ученик')} — <b>aziz.karimov@mail.uz</b> / <b>demo123</b></p>` : ''}</form>`;
   return `${demoBar()}<div class="auth">
-    <section class="auth-art"><h1>${esc(CFG.title || 'English Vocabulary')}</h1>
-      <p>${T("Ingliz tili so'zlarini o'rganing: 4 daraja, 120 unit, 2400 so'z. Talaffuz, kartochkalar va mashqlar.", 'Учите английские слова: 4 уровня, 120 юнитов, 2400 слов. Произношение, карточки и упражнения.')}</p>
+    <section class="auth-art"><h1>${esc(CFG.title || 'EnglishUp')}</h1>
+      <p>${T("Ingliz tilini o'rganing va gapiring: 2400 so'z, 954 kolokatsiya, mikrofon bilan Speaking darslari, o'yin va reyting.", 'Учите английский и говорите: 2400 слов, 954 коллокации, уроки Speaking с микрофоном, игра и рейтинг.')}</p>
       ${canInstall() ? `<button class="inst-link" type="button" data-act="install">📱 ${T("Telefonga ilova qilib o'rnatish", 'Установить как приложение')}</button>` : ''}
       <div class="stickers"><span>🍎 apple</span><span>🏫 school</span><span>✈️ travel</span><span>🌍 environment</span><span>🎉 celebrate</span></div></section>
     <section class="auth-form">${form}</section></div>`;
@@ -504,7 +505,7 @@ async function startSession(uid, email) {
 // ----- student pages -----
 function homePage() {
   const t = totalLearned(LV), name = me.profile.firstName;
-  return `${appbar(`<a class="brand" href="#level-${LV}">📘 <span class="full">${esc(CFG.title || 'English Vocabulary')}</span></a>`)}
+  return `${appbar(`<a class="brand" href="#level-${LV}">📘 <span class="full">${esc(CFG.title || 'EnglishUp')}</span></a>`)}
   <header class="hero"><div class="wrap">
     <h1>${T('Salom', 'Привет')}, ${esc(name)}! 👋</h1>
     <p>${T("English – O'zbekcha – Русский · 4 daraja · 2400 so'z", "English – Русский – O'zbekcha · 4 уровня · 2400 слов")}</p>
@@ -681,30 +682,51 @@ function spScore(target, alts) {
   }
   return { ...best, ok: best.pct >= 75 };
 }
-let spListening = null;
-function spListen(onDone, long) {
+// One recognition at a time. view.listening = key of the active mic button ('p3', 'd5', 'q1').
+let spActive = null;
+const inFrame = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
+function micSync() {
+  document.querySelectorAll('.mic[data-mk]').forEach(b => {
+    const on = view.listening === b.dataset.mk; b.classList.toggle('on', on);
+    const s = b.querySelector('span'); if (s) s.textContent = on ? T('⏹ To\'xtatish', '⏹ Стоп') : b.dataset.label;
+  });
+}
+function spStop() { if (spActive) { try { spActive.rec.stop(); } catch (e) {} } }
+function spListen(key, onDone, long) {
   if (!SR) { onDone(null, 'unsupported'); return; }
-  try { spListening && spListening.abort(); } catch (e) {}
+  if (spActive) { spActive.cancelled = true; try { spActive.rec.abort(); } catch (e) {} spActive = null; }
   try { speechSynthesis.cancel(); } catch (e) {}
-  const r = new SR(); let fin = false, got = [];
+  const r = new SR(), me = { rec: r, key, cancelled: false }; let fin = false; const got = [];
   r.lang = 'en-US'; r.interimResults = false; r.maxAlternatives = 5; r.continuous = !!long;
-  const end = (alts, err) => { if (fin) return; fin = true; spListening = null; onDone(alts, err); };
+  const end = (alts, err) => {
+    if (fin) return; fin = true;
+    if (spActive === me) spActive = null;
+    if (view.listening === key) view.listening = null;
+    micSync();
+    if (me.cancelled || err === 'aborted') {                  // stopped because another mic started: not an error
+      if (key[0] === 'q') { const id = 'sp-q' + key.slice(1); if (view.heard) delete view.heard[id]; const el = document.getElementById(id); if (el) { el.innerHTML = ''; el.className = 'heard big'; } }
+      return;
+    }
+    onDone(alts, err);
+  };
   r.onresult = e => {
     if (long) { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) got.push(e.results[i][0].transcript); }
     else end([...e.results[0]].map(a => a.transcript));
   };
-  r.onerror = e => end(got.length ? [got.join(' ')] : null, e.error);
+  r.onerror = e => end(got.length ? [got.join(' ')] : null, got.length ? null : e.error);
   r.onend = () => end(got.length ? [got.join(' ')] : [], got.length ? null : 'no-speech');
-  spListening = r;
+  spActive = me; view.listening = key; micSync();
   try { r.start(); } catch (e) { end(null, 'start'); }
-  if (long) setTimeout(() => { try { r.stop(); } catch (e) {} }, 45000);
+  if (long) setTimeout(() => { if (spActive === me) try { r.stop(); } catch (e) {} }, 60000);
 }
 function spMicError(err) {
   if (err === 'not-allowed' || err === 'service-not-allowed') return T("Mikrofonga ruxsat berilmadi. Brauzer manzil qatoridagi 🔒 belgisini bosib, mikrofonga ruxsat bering.", 'Нет доступа к микрофону. Нажмите 🔒 в адресной строке и разрешите микрофон.');
   if (err === 'no-speech') return T("Hech narsa eshitilmadi. Mikrofonga yaqinroq va balandroq gapiring.", 'Ничего не слышно. Говорите ближе к микрофону и громче.');
   if (err === 'network') return T("Ovozni tanish uchun internet kerak.", 'Для распознавания речи нужен интернет.');
   if (err === 'unsupported') return T("Bu brauzer ovozni tanimaydi. Chrome yoki Edge'da oching, yoki «✔ Aytdim» ni bosing.", 'Этот браузер не распознаёт речь. Откройте Chrome или Edge, или нажмите «✔ Сказал».');
-  return T("Mikrofon ishlamadi. Qayta urinib ko'ring.", 'Микрофон не сработал. Попробуйте ещё раз.');
+  if (err === 'audio-capture') return T("Mikrofon topilmadi yoki boshqa dastur (Zoom, Telegram qo'ng'irog'i) band qilgan.", 'Микрофон не найден или занят другой программой (Zoom, звонок в Telegram).');
+  if (inFrame) return T("Bu oynada mikrofon ishlamaydi. Saytni o'zini oching: zohirjon0306.github.io/vocabulary", 'В этом окне микрофон не работает. Откройте сам сайт: zohirjon0306.github.io/vocabulary');
+  return T(`Mikrofon ishlamadi (${err || 'xato'}). Qayta urinib ko'ring yoki sahifani yangilang.`, `Микрофон не сработал (${err || 'ошибка'}). Попробуйте ещё раз или обновите страницу.`);
 }
 function spCheckDone(n) {
   const L = SPK.lessons[n - 1], r = spRec(n), pr = spProgress(n);
@@ -720,6 +742,7 @@ function speakPage() {
     <p>${T("Noldan erkin gapirishgacha: 24 dars, 3 bosqich. Har darsda iboralarni tinglab aytasiz, dialogda rol o'ynaysiz va savollarga o'zingiz javob berasiz.", 'С нуля до свободной речи: 24 урока, 3 этапа. В каждом уроке вы слушаете и повторяете фразы, играете роль в диалоге и отвечаете на вопросы.')}</p>
     <div class="stats"><div class="bar"><i style="width:${spDoneCount() / SPN * 100}%"></i></div><b>${T(`Tugatilgan darslar: ${spDoneCount()} / ${SPN}`, `Пройдено уроков: ${spDoneCount()} / ${SPN}`)}</b></div></div></div>
   <main class="wrap">
+    ${inFrame ? `<p class="warnbox">ℹ️ ${T("Bu demo oyna. Mikrofon bu yerda ishlamasligi mumkin — haqiqiy saytda (zohirjon0306.github.io/vocabulary) sinab ko'ring.", 'Это демо-окно. Микрофон здесь может не работать — проверьте на настоящем сайте (zohirjon0306.github.io/vocabulary).')}</p>` : ''}
     ${SR ? '' : `<p class="warnbox">⚠️ ${T("Bu brauzer ovozingizni tekshira olmaydi. Mikrofon bilan mashq qilish uchun saytni <b>Google Chrome</b> yoki <b>Edge</b>'da oching. Hozircha «✔ Aytdim» tugmasi bilan o'zingiz belgilashingiz mumkin.", 'Этот браузер не умеет проверять речь. Для работы с микрофоном откройте сайт в <b>Google Chrome</b> или <b>Edge</b>. Пока можно отмечать самому кнопкой «✔ Сказал».')}</p>`}
     ${SPK.stages.map(st => `<h2 class="sth">${st.n}. ${esc(st.en)} <small>${esc(tr(st))}</small></h2>
       <div class="grid">${SPK.lessons.filter(l => l.st === st.n).map(l => { const pr = spProgress(l.n);
@@ -733,13 +756,14 @@ function speakLessonPage(n) {
   const L = SPK.lessons[n - 1], r = spGet(n), pr = spProgress(n), tab = view.stab || 'ph';
   const tabs = [['ph', `🎧 ${T('Iboralar', 'Фразы')} ${Math.min(pr.p, L.ph.length)}/${L.ph.length}`], ['dl', `💬 ${T('Dialog', 'Диалог')} ${pr.d ? '✓' : ''}`], ['qs', `🗣️ ${T('Savollar', 'Вопросы')} ${Math.min(pr.q, L.qs.length)}/${L.qs.length}`]];
   const selfBtn = (attr) => `<button class="btn sm" ${attr}>✔ ${T('Aytdim', 'Сказал')}</button>`;
-  const mic = (attr, label) => `<button class="mic" ${attr}>🎤 <span>${label || T('Ayting', 'Скажите')}</span></button>`;
+  const mic = (attr, label, key) => { const l = label || T('Ayting', 'Скажите'), on = view.listening === key;
+    return `<button class="mic${on ? ' on' : ''}" ${attr} data-mk="${key}" data-label="${esc(l)}">🎤 <span>${on ? T('⏹ To\'xtatish', '⏹ Стоп') : l}</span></button>`; };
   let body = '';
   if (tab === 'ph') body = `<p class="hint">${T("1) 🔊 bosib tinglang. 2) 🎤 bosib, iborani baland ovozda ayting. Sayt to'g'ri aytganingizni tekshiradi.", '1) Нажмите 🔊 и послушайте. 2) Нажмите 🎤 и скажите фразу вслух. Сайт проверит произношение.')}</p>
     <div class="splist">${L.ph.map((p, i) => `<div class="sprow ${r.p && r.p[i] ? 'ok' : ''}" id="sp-p${i}">
       <div class="spbtns2"><button class="say" data-say="${esc(p.en)}" aria-label="Listen">🔊</button><button class="say slow" data-sayslow="${esc(p.en)}" aria-label="Slow">🐢</button></div>
       <div class="sptx"><b>${esc(p.en)}</b><small>${esc(tr(p))}</small>${spHeard('sp-h' + i)}</div>
-      <div class="spact">${r.p && r.p[i] ? '<span class="tick">✅</span>' : ''}${mic(`data-spsay="${i}"`)}${SR ? '' : selfBtn(`data-spself="${i}"`)}</div></div>`).join('')}</div>`;
+      <div class="spact">${r.p && r.p[i] ? '<span class="tick">✅</span>' : ''}${mic(`data-spsay="${i}"`, '', 'p' + i)}${SR ? '' : selfBtn(`data-spself="${i}"`)}</div></div>`).join('')}</div>`;
   else if (tab === 'dl') {
     const rp = view.rp, hide = !!view.hideB;
     body = `<p class="hint">${T("Avval dialogni tinglang. Keyin «🎭 Rol o'ynash»ni bosing: A tomonni sayt o'qiydi, <b>B — siz</b>. Qiyinroq bo'lishi uchun B matnini yashiring va faqat tarjimaga qarab gapiring.", 'Сначала прослушайте диалог. Затем нажмите «🎭 Ролевая игра»: реплики A читает сайт, <b>B — вы</b>. Для сложности скройте текст B и говорите по переводу.')}</p>
@@ -750,13 +774,13 @@ function speakLessonPage(n) {
       <div class="dlg">${L.dl.map((d, i) => { const cur = rp === i, past = rp != null && i < rp, isB = d.s === 'B';
         return `<div class="bub ${isB ? 'b' : 'a'} ${cur ? 'cur' : ''} ${past ? 'past' : ''}" id="sp-d${i}"><span class="who">${isB ? T('Siz', 'Вы') : 'A'}</span>
           <div><b class="${isB && hide && !past ? 'blur' : ''}">${esc(d.en)}</b><small>${esc(tr(d))}</small>
-          ${cur && isB ? `<div class="heard" id="sp-dh"></div><div class="row" style="margin-top:8px">${mic(`data-spdl="${i}"`, T('Endi siz ayting', 'Теперь вы'))}${SR ? '' : selfBtn(`data-spdlself="${i}"`)}<button class="btn sm" data-spdlskip="${i}">${T("O'tkazish", 'Пропустить')} ›</button></div>` : ''}</div>
+          ${cur && isB ? `<div class="heard" id="sp-dh"></div><div class="row" style="margin-top:8px">${mic(`data-spdl="${i}"`, T('Endi siz ayting', 'Теперь вы'), 'd' + i)}${SR ? '' : selfBtn(`data-spdlself="${i}"`)}<button class="btn sm" data-spdlskip="${i}">${T("O'tkazish", 'Пропустить')} ›</button></div>` : ''}</div>
           <button class="say sm" data-say="${esc(d.en)}" aria-label="Listen">🔊</button></div>`; }).join('')}</div>
       ${r.d ? `<p class="okbox">✅ ${T("Dialog bajarildi. Yana mashq qilsangiz bo'ladi!", 'Диалог выполнен. Можно потренироваться ещё!')}</p>` : ''}`;
   } else body = `<p class="hint">${T("Savolni tinglang va 🎤 bosib o'zingiz javob bering (kamida 1–2 gap). Keyin namunaviy javob bilan solishtiring.", 'Послушайте вопрос, нажмите 🎤 и ответьте сами (хотя бы 1–2 предложения). Затем сравните с образцом.')}</p>
     ${L.qs.map((q, i) => `<div class="qcard ${r.q && r.q[i] ? 'ok' : ''}"><div class="qhead"><button class="say" data-say="${esc(q.q)}">🔊</button><div><b>${esc(q.q)}</b><small>${esc(tr(q))}</small></div>${r.q && r.q[i] ? '<span class="tick">✅</span>' : ''}</div>
       ${spHeard('sp-q' + i, true)}
-      <div class="row">${mic(`data-spq="${i}"`, T('Javob berish', 'Ответить'))}${SR ? '' : selfBtn(`data-spqself="${i}"`)}<button class="btn sm" data-spmodel="${i}">💡 ${T('Namunaviy javob', 'Пример ответа')}</button></div>
+      <div class="row">${mic(`data-spq="${i}"`, T('Javob berish', 'Ответить'), 'q' + i)}${SR ? '' : selfBtn(`data-spqself="${i}"`)}<button class="btn sm" data-spmodel="${i}">💡 ${T('Namunaviy javob', 'Пример ответа')}</button></div>
       <div class="model" id="sp-m${i}" hidden><button class="say sm" data-say="${esc(q.a)}">🔊</button><i>${esc(q.a)}</i></div></div>`).join('')}`;
   return `${appbar(`<a class="ib" href="#speak">← Speaking</a><span class="crumb">${n}/${SPN}</span>`)}
   <div class="uhead spk"><div class="wrap">
@@ -780,7 +804,6 @@ function spSetHeard(id, res, ok) {
   el.innerHTML = res;
 }
 const spHeard = (id, big) => { const h = (view.heard || {})[id]; return `<div class="heard${big ? ' big' : ''}${h ? h.cls : ''}" id="${id}">${h ? h.res : ''}</div>`; };
-function spMicState(btn, on) { if (!btn) return; btn.classList.toggle('on', on); const s = btn.querySelector('span'); if (s) { if (on) { btn.dataset.lbl = s.textContent; s.textContent = T('Tinglayapman…', 'Слушаю…'); } else if (btn.dataset.lbl) s.textContent = btn.dataset.lbl; } }
 // role-play: A lines are spoken by the site, then it stops at each B line for the student
 function spRun(n) {
   const L = SPK.lessons[n - 1];
@@ -795,9 +818,10 @@ function spRun(n) {
 function speakClick(d, t) {
   if (view.page !== 'speakt') return false;
   const n = view.sp, L = SPK.lessons[n - 1];
-  if (d.stab) { view.stab = d.stab; view.rp = null; try { speechSynthesis.cancel(); } catch (e) {} render(); return true; }
-  if ('spsay' in d) { const i = +d.spsay, btn = t; spMicState(btn, true);
-    spListen((alts, err) => { spMicState(btn, false);
+  if (d.stab) { view.stab = d.stab; view.rp = null; spStop(); try { speechSynthesis.cancel(); } catch (e) {} render(); return true; }
+  if (t.classList && t.classList.contains('mic') && view.listening === t.dataset.mk) { spStop(); return true; }
+  if ('spsay' in d) { const i = +d.spsay;
+    spListen('p' + i, (alts, err) => {
       if (!alts || !alts.length) { spSetHeard('sp-h' + i, '⚠️ ' + spMicError(err), false); return; }
       const s = spScore(L.ph[i].en, alts);
       spSetHeard('sp-h' + i, `${s.ok ? '✅' : '🔁'} «${esc(s.heard)}» · ${s.pct}% ${s.ok ? T('— barakalla!', '— отлично!') : T("— yana bir bor ayting", '— скажите ещё раз')}`, s.ok);
@@ -807,17 +831,17 @@ function speakClick(d, t) {
   if (d.spact === 'play') { view.rp = null; let i = 0; const next = () => { if (view.page !== 'speakt' || i >= L.dl.length) return; const k = i++; document.querySelectorAll('.bub').forEach(b => b.classList.remove('cur')); $('#sp-d' + k)?.classList.add('cur'); speak(L.dl[k].en, false, next); }; render(); next(); return true; }
   if (d.spact === 'rp') { view.rp = 0; spRun(n); return true; }
   if (d.spact === 'hide') { view.hideB = t.checked; render(); return true; }
-  if ('spdl' in d) { const i = +d.spdl, btn = t; spMicState(btn, true);
-    spListen((alts, err) => { spMicState(btn, false);
+  if ('spdl' in d) { const i = +d.spdl;
+    spListen('d' + i, (alts, err) => {
       if (!alts || !alts.length) { spSetHeard('sp-dh', '⚠️ ' + spMicError(err), false); return; }
       const s = spScore(L.dl[i].en, alts);
       spSetHeard('sp-dh', `${s.ok ? '✅' : '🔁'} «${esc(s.heard)}» · ${s.pct}%`, s.ok);
       if (s.ok) setTimeout(() => { if (view.rp === i) { view.rp++; spRun(n); } }, 900);
     }); return true; }
   if ('spdlself' in d || 'spdlskip' in d) { const i = +(d.spdlself ?? d.spdlskip); if (view.rp === i) { view.rp++; spRun(n); } return true; }
-  if ('spq' in d) { const i = +d.spq, btn = t; spMicState(btn, true);
-    spSetHeard('sp-q' + i, T("🎙 Gapiring… tugatgach biroz jim turing.", '🎙 Говорите… в конце сделайте паузу.'), null);
-    spListen((alts, err) => { spMicState(btn, false);
+  if ('spq' in d) { const i = +d.spq;
+    spSetHeard('sp-q' + i, T("🎙 Gapiring… Tugatgach «⏹ To'xtatish» ni bosing.", '🎙 Говорите… В конце нажмите «⏹ Стоп».'), null);
+    spListen('q' + i, (alts, err) => {
       const txt = alts && alts[0] ? alts[0].trim() : '';
       if (!txt) { spSetHeard('sp-q' + i, '⚠️ ' + spMicError(err), false); return; }
       const words = spWords(txt).length, ok = words >= 4;
@@ -1485,7 +1509,7 @@ document.addEventListener('keydown', e => {
 (async () => {
   try { backend = await createBackend(CFG, ALL); }
   catch (e) { $('#app').innerHTML = `<p class="empty">Firebase yuklanmadi: ${esc(e.message)}. config.js ni tekshiring.</p>`; return; }
-  document.title = CFG.title || 'English Vocabulary';
+  document.title = CFG.title || 'EnglishUp';
   backend.onAuth(async u => {
     if (registering) return;
     if (!u) { me = null; authMode = 'login'; authKeep = {}; P = { learned: {}, ex: {}, g: fixG() }; admin.users = null; render(); return; }
